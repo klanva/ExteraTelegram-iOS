@@ -1596,7 +1596,7 @@ public func shouldDisplayInlineDateReactions(message: EngineMessage, isPremium: 
     } else if peerId.namespace == Namespaces.Peer.CloudGroup {
         return UserDefaults.standard.bool(forKey: "extera_hideReactionsGroups")
     } else if peerId.namespace == Namespaces.Peer.CloudChannel {
-        if let channel = message.peers[peerId] as? TelegramChannel, case .broadcast = channel.info {
+        if case let .channel(channel) = message.peers[peerId], case .broadcast = channel.info {
             return UserDefaults.standard.bool(forKey: "extera_hideReactionsChannels")
         }
         return UserDefaults.standard.bool(forKey: "extera_hideReactionsGroups")
