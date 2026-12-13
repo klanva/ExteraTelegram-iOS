@@ -311,11 +311,11 @@ struct ExteraPillStackEditorView: View {
             Section(header: Text("Добавить свою API-пилюлю")) {
                 TextField("Заголовок (напр. BTC)", text: $title)
                 TextField("JSON URL", text: $apiURL)
-                    .autocapitalization(.none)
-                    .disableAutocorrection(true)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
                 TextField("JSON-путь (напр. bitcoin.usd)", text: $jsonPath)
-                    .autocapitalization(.none)
-                    .disableAutocorrection(true)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
                 TextField("Суффикс (напр. $ или ₽)", text: $suffix)
                 Button("Добавить пилюлю") {
                     let t = title.trimmingCharacters(in: .whitespaces)
@@ -353,24 +353,30 @@ struct ExteraAIChatView: View {
                         }
                     }
                     DisclosureGroup("Настройки API (\(store.preferences.aiProvider.title))", isExpanded: $showProviderConfig) {
-                        Picker("Провайдер", selection: $store.preferences.aiProvider) {
+                        Picker(
+                            "Провайдер",
+                            selection: Binding(
+                                get: { store.preferences.aiProvider },
+                                set: { newProv in
+                                    store.preferences.aiProvider = newProv
+                                    store.preferences.aiBaseURL = newProv.defaultBaseURL
+                                    store.preferences.aiModel = newProv.defaultModel
+                                }
+                            )
+                        ) {
                             ForEach(ExteraAIProvider.allCases) { p in
                                 Text(p.title).tag(p)
                             }
                         }
-                        .onChange(of: store.preferences.aiProvider) { newProv in
-                            store.preferences.aiBaseURL = newProv.defaultBaseURL
-                            store.preferences.aiModel = newProv.defaultModel
-                        }
                         SecureField("Ваш API-ключ", text: $store.preferences.aiApiKey)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
                         TextField("Модель", text: $store.preferences.aiModel)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
                         TextField("Base URL", text: $store.preferences.aiBaseURL)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
                     }
                 }
 
@@ -547,15 +553,15 @@ struct ExteraPushRelaySetupView: View {
                 footer: Text("Официальный Telegram на iPhone не нужен. Ваш Linux-сервер слушает MTProto и шлёт зашифрованные AES-256 пуши в Bark; тап по пушу открывает нужный чат прямо в exteraGram по схеме exteragram://chat?id=…")
             ) {
                 TextField("Адрес Bark (свой или api.day.app)", text: $store.preferences.barkServerURL)
-                    .autocapitalization(.none)
-                    .disableAutocorrection(true)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
                 TextField("Bark Device Key", text: $store.preferences.barkDeviceKey)
-                    .autocapitalization(.none)
-                    .disableAutocorrection(true)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
                 HStack {
                     TextField("AES-256 ключ (64 hex)", text: $store.preferences.barkAESKeyHex)
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
                     Button("Создать") {
                         store.preferences.barkAESKeyHex = ExteraPushRelayBridge.generateAES256KeyHex()
                     }
@@ -575,8 +581,8 @@ struct ExteraPushRelaySetupView: View {
 
             Section(header: Text("Установка на Linux по SSH за 30 секунд")) {
                 TextField("user@server-ip", text: $store.preferences.relayServerHost)
-                    .autocapitalization(.none)
-                    .disableAutocorrection(true)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
                 let cmd = ExteraPushRelayBridge.linuxSSHInstallCommand(host: store.preferences.relayServerHost)
                 Text(cmd)
                     .font(.system(.caption2, design: .monospaced))
@@ -744,7 +750,7 @@ struct ExteraHexPreviewView: View {
                                 .stroke(Color.primary.opacity(0.12), lineWidth: 1)
                         )
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(swatch.hex).font(.headline.monospaced())
+                        Text(swatch.hex).font(.system(.headline, design: .monospaced))
                         Text(swatch.rgbString).font(.caption).foregroundColor(.secondary)
                     }
                     Spacer()
