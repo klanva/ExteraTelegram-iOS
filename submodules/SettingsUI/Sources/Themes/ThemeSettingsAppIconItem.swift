@@ -387,6 +387,36 @@ class ThemeSettingsAppIconItemNode: ListViewItemNode, ItemListItemNode {
                             var name = "Icon"
                             var bordered = true
                             switch icon.name {
+                                case "ExteraClassic":
+                                    name = "exteraGram"
+                                    bordered = false
+                                case "ExteraAmethyst":
+                                    name = "Amethyst"
+                                    bordered = false
+                                case "ExteraAurora":
+                                    name = "Aurora"
+                                    bordered = false
+                                case "ExteraSpace":
+                                    name = "Space"
+                                    bordered = false
+                                case "ExteraOrbit":
+                                    name = "Orbit"
+                                    bordered = false
+                                case "ExteraSunset":
+                                    name = "Sunset"
+                                    bordered = false
+                                case "ExteraCyberpunk":
+                                    name = "Cyberpunk"
+                                    bordered = false
+                                case "ExteraCandy":
+                                    name = "Candy"
+                                    bordered = false
+                                case "ExteraWinter":
+                                    name = "Winter"
+                                    bordered = false
+                                case "ExteraNasa":
+                                    name = "NASA"
+                                    bordered = false
                                 case "SGDefault":
                                     name = item.strings.Appearance_AppIconDefault
                                     bordered = false

@@ -1,0 +1,84 @@
+name: Build exteraGram iOS (Telegram 13.2.1)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      build_full_ipa:
+        description: "Build full release_arm64 exteraGram-unsigned.ipa on xcode-27"
+        type: boolean
+        default: true
+      bundle_id:
+        description: "iOS Bundle ID"
+        type: string
+        default: "com.klanva.exteragram"
+
+concurrency:
+  group: exteragram-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  exterakit-verify:
+    name: Verify ExteraKit + Official Icons (macos-26)
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Run ExteraKit Swift tests & icon renderer
+        run: python3 ci/extera_ci.py verify
+
+  build-ipa:
+    name: Build exteraGram-unsigned.ipa (xcode-27)
+    needs: exterakit-verify
+    if: github.event_name == 'workflow_dispatch' && inputs.build_full_ipa
+    runs-on: xcode-27
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space on macOS runner
+        run: |
+          df -h
+          sudo rm -rf /Users/runner/Library/Developer/CoreSimulator/Caches/* || true
+          sudo rm -rf /Users/runner/Library/Android || true
+          sudo rm -rf /usr/local/share/dotnet || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install ccache
+        run: brew install ccache || true
+
+      - name: Restore Bazel disk cache
+        uses: actions/cache@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: exteragram-bazel-xcode27-${{ hashFiles('versions.json', 'MODULE.bazel', 'Swiftgram/ExteraKit/BUILD') }}
+          restore-keys: |
+            exteragram-bazel-xcode27-
+
+      - name: Build full exteraGram-unsigned.ipa
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          APP_BUNDLE_ID: ${{ inputs.bundle_id || 'com.klanva.exteragram' }}
+        run: |
+          python3 ci/extera_ci.py build \
+            --bundle-id "${APP_BUNDLE_ID}" \
+            --configuration release_arm64 \
+            --build-number "${GITHUB_RUN_NUMBER:-1322}" \
+            --cache-dir "$HOME/telegram-bazel-cache"
+
+      - name: Upload exteraGram-unsigned.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: exteraGram-unsigned-ipa
+          path: artifacts/exteraGram-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

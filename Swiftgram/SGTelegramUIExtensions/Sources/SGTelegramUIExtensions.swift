@@ -2,6 +2,7 @@ import SGDebugUI
 import SGSettingsUI
 import SGStrings
 import UndoUI
+import ExteraKit
 //
 import AccountContext
 import ContactListUI
@@ -192,6 +193,98 @@ func sgMakeSelectFromUserContextMenuAction(context: AccountContext, chatPresenta
     }))
 }
 
+func exteraAppendContextMenuActions(
+    sgActions: inout [ContextMenuItem],
+    message: EngineRawMessage,
+    chatPresentationInterfaceState: ChatPresentationInterfaceState,
+    controllerInteraction: ChatControllerInteraction,
+    interfaceInteraction: ChatPanelInterfaceInteraction,
+    context: AccountContext
+) {
+    let rawText = message.text
+    let authorName = message.author.flatMap(EnginePeer.init)?.compactDisplayTitle
+        ?? message.peers[message.id.peerId].flatMap(EnginePeer.init)?.compactDisplayTitle
+        ?? "exteraGram"
+    let messageDate = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
+
+    sgActions.append(.action(ContextMenuActionItem(text: "Снимок (Message Shot)", icon: { theme in
+        return generateTintedImage(image: UIImage(systemName: "camera.viewfinder"), color: theme.actionSheet.primaryTextColor)
+    }, action: { _, f in
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let controller = makeExteraMessageShotController(
+            presentationData: presentationData,
+            presentationDataSignal: context.sharedContext.presentationData,
+            author: authorName,
+            text: rawText.isEmpty ? "Медиасообщение" : rawText,
+            date: messageDate
+        )
+        controllerInteraction.navigationController()?.pushViewController(controller)
+        f(.default)
+    })))
+
+    if !rawText.isEmpty {
+        sgActions.append(.action(ContextMenuActionItem(text: "ИИ · Пересказать / Ответить", icon: { theme in
+            return generateTintedImage(image: UIImage(systemName: "sparkles"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            let controller = makeExteraAIChatController(
+                presentationData: presentationData,
+                presentationDataSignal: context.sharedContext.presentationData,
+                initialPrompt: rawText
+            )
+            controllerInteraction.navigationController()?.pushViewController(controller)
+            f(.default)
+        })))
+    }
+
+    sgActions.append(.action(ContextMenuActionItem(text: "Повторить", icon: { theme in
+        return generateTintedImage(image: UIImage(systemName: "arrow.2.squarepath"), color: theme.actionSheet.primaryTextColor)
+    }, action: { _, f in
+        interfaceInteraction.forwardMessages([message], "forwardMessagesWithNoNames")
+        f(.dismissWithoutContent)
+    })))
+
+    let swatches = ExteraTextTools.extractHexColors(from: rawText)
+    if !swatches.isEmpty {
+        sgActions.append(.action(ContextMenuActionItem(text: "HEX-цвета (\(swatches.count))", icon: { theme in
+            return generateTintedImage(image: UIImage(systemName: "paintpalette"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            let controller = makeExteraHexPreviewController(
+                presentationData: presentationData,
+                presentationDataSignal: context.sharedContext.presentationData,
+                swatches: swatches
+            )
+            controllerInteraction.navigationController()?.pushViewController(controller)
+            f(.default)
+        })))
+    }
+
+    if let firstIP = ExteraTextTools.extractIPv4Addresses(from: rawText).first {
+        sgActions.append(.action(ContextMenuActionItem(text: "Проверить IP \(firstIP)", icon: { theme in
+            return generateTintedImage(image: UIImage(systemName: "network"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            let controller = makeExteraIPInspectorController(
+                presentationData: presentationData,
+                presentationDataSignal: context.sharedContext.presentationData,
+                ipAddress: firstIP
+            )
+            controllerInteraction.navigationController()?.pushViewController(controller)
+            f(.default)
+        })))
+    }
+
+    if let referral = ExteraTextTools.extractBotReferral(from: rawText), let cleanURL = URL(string: referral.cleanURL) {
+        sgActions.append(.action(ContextMenuActionItem(text: "Открыть без рефералки", icon: { theme in
+            return generateTintedImage(image: UIImage(systemName: "link"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            UIApplication.shared.open(cleanURL, options: [:], completionHandler: nil)
+            f(.default)
+        })))
+    }
+}
+
 func sgInsertContextMenu(actions: inout [ContextMenuItem], sgActions: inout [ContextMenuItem], index: Int?, chatPresentationInterfaceState: ChatPresentationInterfaceState) {
     guard !sgActions.isEmpty else {
         return
@@ -211,8 +304,8 @@ func sgInsertContextMenu(actions: inout [ContextMenuItem], sgActions: inout [Con
     })), at: 0)
     sgActions.insert(.separator, at: 1)
     let sgItems = sgActions
-    let swiftgramSubMenu: ContextMenuItem = .action(ContextMenuActionItem(text: "Swiftgram", icon: { theme in
-        return generateTintedImage(image: UIImage(bundleImageName: "SwiftgramContextMenu"), color: theme.actionSheet.primaryTextColor)
+    let swiftgramSubMenu: ContextMenuItem = .action(ContextMenuActionItem(text: "exteraGram", icon: { theme in
+        return generateTintedImage(image: UIImage(systemName: "sparkles"), color: theme.actionSheet.primaryTextColor)
     }, action: { c, _ in
         popSGItems = { [weak c] in
             c?.popItems()

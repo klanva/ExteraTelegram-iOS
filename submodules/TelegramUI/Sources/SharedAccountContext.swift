@@ -3,6 +3,7 @@ import SGIAP
 import SGPayWall
 import SGProUI
 import SGSimpleSettings
+import ExteraKit
 //
 import Foundation
 import UIKit
@@ -5447,8 +5448,12 @@ extension SharedAccountContextImpl {
     }
     
     public func makeSGProController(context: AccountContext) -> ViewController {
-        let controller = sgProController(context: context)
-        return controller
+        let _ = context
+        let presentationData = self.currentPresentationData.with { $0 }
+        return makeExteraHubController(
+            presentationData: presentationData,
+            presentationDataSignal: self.presentationData
+        )
     }
 
     public func makeSGPayWallController(context: AccountContext) -> ViewController? {

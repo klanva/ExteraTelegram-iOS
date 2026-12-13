@@ -11,6 +11,7 @@ import SGAPIWebSettings
 import SGLogging
 import SGStrings
 import SGSimpleSettings
+import ExteraKit
 //
 import UIKit
 import SwiftSignalKit
@@ -1054,29 +1055,25 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 icons.append(PresentationAppIcon(name: "PremiumBlack", imageName: "PremiumBlack", isPremium: true))
                 
                 
-                // MARK: Swiftgram
+                // MARK: exteraGram + Telegram icons
                 icons = [
-                    PresentationAppIcon(name: "SGDefault", imageName: "SGDefault", isDefault: true),
-                    PresentationAppIcon(name: "SGBlack", imageName: "SGBlack"),
-                    PresentationAppIcon(name: "SGLegacy", imageName: "SGLegacy"),
-                    PresentationAppIcon(name: "SGInverted", imageName: "SGInverted"),
-                    PresentationAppIcon(name: "SGWhite", imageName: "SGWhite"),
-                    PresentationAppIcon(name: "SGNight", imageName: "SGNight"),
-                    PresentationAppIcon(name: "SGSky", imageName: "SGSky"),
-                    PresentationAppIcon(name: "SGTitanium", imageName: "SGTitanium"),
-                    PresentationAppIcon(isSGPro: true, name: "SGPro", imageName: "SGPro"),
-                    PresentationAppIcon(isSGPro: true, name: "SGDay", imageName: "SGDay"),
-                    PresentationAppIcon(isSGPro: true, name: "SGGold", imageName: "SGGold"),
-                    SGSimpleSettings.shared.duckyAppIconAvailable ? PresentationAppIcon(isSGPro: true, name: "SGDucky", imageName: "SGDucky") : PresentationAppIcon(name: "", imageName: ""), // Empty
-                    PresentationAppIcon(name: "SGNeon", imageName: "SGNeon"),
-                    PresentationAppIcon(name: "SGNeonBlue", imageName: "SGNeonBlue"),
-                    PresentationAppIcon(name: "SGGlass", imageName: "SGGlass"),
-                    PresentationAppIcon(name: "SGSparkling", imageName: "SGSparkling"),
+                    PresentationAppIcon(name: "ExteraClassic", imageName: "ExteraClassic", isDefault: true),
+                    PresentationAppIcon(name: "ExteraAmethyst", imageName: "ExteraAmethyst"),
+                    PresentationAppIcon(name: "ExteraAurora", imageName: "ExteraAurora"),
+                    PresentationAppIcon(name: "ExteraSpace", imageName: "ExteraSpace"),
+                    PresentationAppIcon(name: "ExteraOrbit", imageName: "ExteraOrbit"),
+                    PresentationAppIcon(name: "ExteraSunset", imageName: "ExteraSunset"),
+                    PresentationAppIcon(name: "ExteraCyberpunk", imageName: "ExteraCyberpunk"),
+                    PresentationAppIcon(name: "ExteraCandy", imageName: "ExteraCandy"),
+                    PresentationAppIcon(name: "ExteraWinter", imageName: "ExteraWinter"),
+                    PresentationAppIcon(name: "ExteraNasa", imageName: "ExteraNasa"),
+                    PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon"),
+                    PresentationAppIcon(name: "BlackIcon", imageName: "BlackIcon"),
+                    PresentationAppIcon(name: "BlueClassicIcon", imageName: "BlueClassicIcon"),
+                    PresentationAppIcon(name: "BlackClassicIcon", imageName: "BlackClassicIcon"),
+                    PresentationAppIcon(name: "BlueFilledIcon", imageName: "BlueFilledIcon"),
+                    PresentationAppIcon(name: "BlackFilledIcon", imageName: "BlackFilledIcon"),
                 ]
-
-                if Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" {
-                    icons.append(PresentationAppIcon(name: "SGBeta", imageName: "SGBeta"))
-                }
                 //
                 
                 return icons
@@ -2795,7 +2792,64 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             if let authContext = authContext, let confirmationCode = parseConfirmationCodeUrl(sharedContext: sharedContext, url: url) {
                 authContext.rootController.applyConfirmationCode(confirmationCode)
             } else if let context = context {
-                if (WalletContext.isTonConnectUrl(url.absoluteString) || url.scheme?.lowercased() == "ton"), !WalletConfiguration.with(appConfiguration: context.context.currentAppConfiguration.with { $0 }).isAvailable {
+                if let exteraRoute = ExteraPushRelayBridge.parse(url: url) {
+                    switch exteraRoute {
+                    case let .openChat(rawId, msgId):
+                        let resolvedPeerId: PeerId
+                        if rawId < -1_000_000_000_000 {
+                            resolvedPeerId = PeerId(namespace: Namespaces.Peer.CloudChannel, id: PeerId.Id._internalFromInt64Value(-rawId - 1_000_000_000_000))
+                        } else if rawId < 0 {
+                            resolvedPeerId = PeerId(namespace: Namespaces.Peer.CloudGroup, id: PeerId.Id._internalFromInt64Value(-rawId))
+                        } else {
+                            resolvedPeerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(rawId))
+                        }
+                        let _ = (context.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: resolvedPeerId))
+                        |> deliverOnMainQueue).start(next: { peer in
+                            guard let peer = peer else {
+                                return
+                            }
+                            let subject: ChatControllerSubject? = msgId.map {
+                                .message(id: .id(MessageId(peerId: resolvedPeerId, namespace: Namespaces.Message.Cloud, id: $0)), highlight: ChatControllerSubject.MessageHighlight(quote: nil), timecode: nil, setupReply: false)
+                            }
+                            context.context.sharedContext.navigateToChatController(
+                                NavigateToChatControllerParams(
+                                    navigationController: context.rootController,
+                                    context: context.context,
+                                    chatLocation: .peer(peer),
+                                    subject: subject,
+                                    useExisting: true
+                                )
+                            )
+                        })
+                    case let .openUsername(username, msgId):
+                        let clean = username.trimmingCharacters(in: CharacterSet(charactersIn: "@ "))
+                        var urlString = "tg://resolve?domain=\(clean)"
+                        if let msgId = msgId {
+                            urlString += "&post=\(msgId)"
+                        }
+                        if let tgUrl = URL(string: urlString) {
+                            context.openUrl(tgUrl, external: true)
+                        }
+                    case let .openHub(section):
+                        let presentationData = sharedContext.currentPresentationData.with { $0 }
+                        context.rootController.pushViewController(
+                            makeExteraHubController(
+                                presentationData: presentationData,
+                                presentationDataSignal: sharedContext.presentationData,
+                                initialSection: section
+                            )
+                        )
+                    case let .openSetting(key):
+                        let presentationData = sharedContext.currentPresentationData.with { $0 }
+                        context.rootController.pushViewController(
+                            makeExteraHubController(
+                                presentationData: presentationData,
+                                presentationDataSignal: sharedContext.presentationData,
+                                initialSection: key.isEmpty ? "settings" : key
+                            )
+                        )
+                    }
+                } else if (WalletContext.isTonConnectUrl(url.absoluteString) || url.scheme?.lowercased() == "ton"), !WalletConfiguration.with(appConfiguration: context.context.currentAppConfiguration.with { $0 }).isAvailable {
                     self.presentWalletUnavailable(in: context)
                 } else if WalletContext.isTonConnectUrl(url.absoluteString) {
                     context.context.walletContext?.processTonConnectUrl(url.absoluteString)

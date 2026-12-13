@@ -321,8 +321,18 @@ filegroup(
     ], exclude = ["Telegram-iOS/DefaultAppIcon.xcassets/**/.*"]),
 )
 
-# MARK: Swiftgram alternative icons
+# MARK: exteraGram + Swiftgram alternative icons
 alternate_icon_folders = [
+    "ExteraClassic",
+    "ExteraAmethyst",
+    "ExteraAurora",
+    "ExteraSpace",
+    "ExteraOrbit",
+    "ExteraSunset",
+    "ExteraCyberpunk",
+    "ExteraCandy",
+    "ExteraWinter",
+    "ExteraNasa",
     "SGDefault",
     "SGBlack",
     "SGLegacy",
@@ -459,6 +469,7 @@ plist_fragment(
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>sg</string>
+                <string>exteragram</string>
             </array>
         </dict>
     </array>
@@ -662,7 +673,7 @@ plist_fragment(
     template =
     """
     <key>CFBundleDisplayName</key>
-    <string>Swiftgram</string>
+    <string>exteraGram</string>
     """
 )
 #
@@ -1565,9 +1576,9 @@ plist_fragment(
     <key>CFBundleIdentifier</key>
     <string>{telegram_bundle_id}.SGActionRequestHandler</string>
     <key>CFBundleName</key>
-    <string>Swiftgram</string>
+    <string>exteraGram</string>
     <key>CFBundleDisplayName</key>
-    <string>Open in Swiftgram</string>
+    <string>Open in exteraGram</string>
     <key>CFBundlePackageType</key>
     <string>XPC!</string>
 	<key>NSExtension</key>
@@ -1872,11 +1883,11 @@ plist_fragment(
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Swiftgram</string>
+    <string>exteraGram</string>
     <key>CFBundleIdentifier</key>
     <string>{telegram_bundle_id}</string>
     <key>CFBundleName</key>
-    <string>Swiftgram</string>
+    <string>exteraGram</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleSignature</key>

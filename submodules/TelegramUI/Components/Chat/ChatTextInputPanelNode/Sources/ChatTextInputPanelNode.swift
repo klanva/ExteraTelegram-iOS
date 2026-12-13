@@ -2,6 +2,7 @@ import TelegramUIPreferences // MARK: Swiftgram
 import SGSimpleSettings // MARK: Swiftgram
 import SwiftUI // MARK: Swiftgram
 import SGInputToolbar // MARK: Swiftgram
+import ExteraKit // MARK: exteraGram
 
 import Foundation
 import UniformTypeIdentifiers
@@ -6704,7 +6705,6 @@ extension ChatTextInputPanelNode {
     func initToolbarIfNeeded(context: AccountContext) {
         guard #available(iOS 13.0, *) else { return }
         guard SGSimpleSettings.shared.inputToolbar else { return }
-        guard context.sharedContext.immediateSGStatus.status > 1 else { return }
         guard self.toolbarNode == nil else { return }
         let toolbarView = ChatToolbarView(
             showsDateAction: true,
@@ -6744,6 +6744,23 @@ extension ChatTextInputPanelNode {
                 case .clearFormatting:
                     strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
                         return (chatTextInputAddFormattingAttribute(forceRemoveAll: true, current, attribute: ChatTextInputAttributes.allAttributes[0], value: nil), inputMode)
+                    }
+                case .exteraInlineCalc:
+                    strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
+                        let raw = current.inputText.string
+                        if let res = ExteraInlineEngine().evaluate(raw) {
+                            return (ChatTextInputState(inputText: NSAttributedString(string: res.insertText)), inputMode)
+                        }
+                        return (current, inputMode)
+                    }
+                case .exteraRunPlugins:
+                    strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
+                        let raw = current.inputText.string
+                        let transformed = ExteraJSPluginEngine.shared.transformOutgoingText(raw)
+                        if transformed != raw {
+                            return (ChatTextInputState(inputText: NSAttributedString(string: transformed)), inputMode)
+                        }
+                        return (current, inputMode)
                     }
                 }
             }

@@ -21,6 +21,7 @@ swift_library(
     deps = [
         "//Swiftgram/SGSimpleSettings:SGSimpleSettings",
         "//Swiftgram/SGInputToolbar:SGInputToolbar",
+        "//Swiftgram/ExteraKit:ExteraKit",
         "//submodules/Display",
         "//submodules/AsyncDisplayKit",
         "//submodules/SSignalKit/SwiftSignalKit",

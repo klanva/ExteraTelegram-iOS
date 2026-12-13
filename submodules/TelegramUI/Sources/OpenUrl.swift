@@ -1,4 +1,5 @@
 import UndoUI
+import ExteraKit
 //
 import ContactListUI
 import Foundation
@@ -248,6 +249,28 @@ private func handleInternetUrl(
     }
     
     if isInternetUrl {
+        if let exteraRoute = ExteraPushRelayBridge.parse(url: parsedUrl) {
+            switch exteraRoute {
+            case let .openSetting(key):
+                let controller = makeExteraHubController(
+                    presentationData: presentationData,
+                    presentationDataSignal: context.sharedContext.presentationData,
+                    initialSection: key.isEmpty ? "settings" : key
+                )
+                navigationController?.pushViewController(controller)
+                return
+            case let .openHub(section):
+                let controller = makeExteraHubController(
+                    presentationData: presentationData,
+                    presentationDataSignal: context.sharedContext.presentationData,
+                    initialSection: section
+                )
+                navigationController?.pushViewController(controller)
+                return
+            default:
+                break
+            }
+        }
         if let host = parsedUrl.host, telegramMeHosts.contains(host) {
             handleInternalUrl(parsedUrl.absoluteString)
         } else {
@@ -928,6 +951,13 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
                 switch host {
                 case "stars":
                     handleResolvedUrl(.stars)
+                case "exteragram":
+                    let controller = makeExteraHubController(
+                        presentationData: presentationData,
+                        presentationDataSignal: context.sharedContext.presentationData
+                    )
+                    navigationController?.pushViewController(controller)
+                    return
                 case "sg":
                     // MARK: Swiftgram
                     if sgHandleInternalUrlRoute(context: context, parsedUrl: parsedUrl, navigationController: navigationController) {

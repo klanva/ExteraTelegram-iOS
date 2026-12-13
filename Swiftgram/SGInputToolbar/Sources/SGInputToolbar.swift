@@ -16,6 +16,8 @@ public enum SGInputToolbarAction {
     case code
     case newLine
     case clearFormatting
+    case exteraInlineCalc
+    case exteraRunPlugins
 }
 
 public struct ChatToolbarView: View {
@@ -74,6 +76,14 @@ public struct ChatToolbarView: View {
                 }
                 Button(action: { self.performAction(.clearFormatting) }) {
                     Image(systemName: "pencil.slash")
+                }
+                .buttonStyle(ToolbarButtonStyle())
+                Button(action: { self.performAction(.exteraInlineCalc) }) {
+                    Image(systemName: "function")
+                }
+                .buttonStyle(ToolbarButtonStyle())
+                Button(action: { self.performAction(.exteraRunPlugins) }) {
+                    Image(systemName: "bolt.fill")
                 }
                 .buttonStyle(ToolbarButtonStyle())
                 Spacer()
