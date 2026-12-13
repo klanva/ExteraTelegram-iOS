@@ -54,6 +54,7 @@ def run_exterakit_tests() -> None:
         run([
             "xcrun",
             "swiftc",
+            "-parse-as-library",
             "-warnings-as-errors",
             "-framework",
             "Foundation",
