@@ -98,6 +98,20 @@ def ensure_xcode_and_metal() -> None:
         run(["xcodebuild", "-downloadComponent", "MetalToolchain"])
 
 
+def patch_rules_apple_unsigned() -> None:
+    ios_rules = REPO_ROOT / "build-system" / "bazel-rules" / "rules_apple" / "apple" / "internal" / "ios_rules.bzl"
+    if not ios_rules.is_file():
+        return
+    src = ios_rules.read_text(encoding="utf-8")
+    needle = "if platform.is_device:"
+    patched = 'if platform.is_device and "disable_legacy_signing" not in features:'
+    if patched in src:
+        return
+    if needle in src:
+        ios_rules.write_text(src.replace(needle, patched), encoding="utf-8")
+        print("[ci] Patched rules_apple ios_rules.bzl for unsigned arm64 CI builds.")
+
+
 def patch_bazelrc_for_ci() -> None:
     bazelrc = REPO_ROOT / ".bazelrc"
     existing = bazelrc.read_text(encoding="utf-8") if bazelrc.is_file() else ""
@@ -154,6 +168,7 @@ def write_build_config(bundle_id: str) -> Path:
 def cmd_build(args: argparse.Namespace) -> int:
     cmd_verify()
     ensure_xcode_and_metal()
+    patch_rules_apple_unsigned()
     patch_bazelrc_for_ci()
     config_path = write_build_config(args.bundle_id)
 
