@@ -9,6 +9,7 @@ package_group(
     packages = [
         "//Telegram",
         "//Telegram/NotificationService",
+        "//Swiftgram/ExteraKit",
         "//submodules/AccountContext",
         "//submodules/AvatarNode",
         "//submodules/ChatListUI",
