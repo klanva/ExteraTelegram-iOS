@@ -6,9 +6,16 @@ on:
   workflow_dispatch:
     inputs:
       build_full_ipa:
-        description: "Build full release_arm64 exteraGram-unsigned.ipa on xcode-27"
+        description: "Build full release_arm64 exteraGram-unsigned.ipa"
         type: boolean
         default: true
+      runner:
+        description: "GitHub-hosted macOS runner label"
+        type: choice
+        default: "macos-26"
+        options:
+          - "macos-26"
+          - "xcode-27"
       bundle_id:
         description: "iOS Bundle ID"
         type: string
@@ -33,35 +40,76 @@ jobs:
         run: python3 ci/extera_ci.py verify
 
   build-ipa:
-    name: Build exteraGram-unsigned.ipa (xcode-27)
+    name: Build exteraGram-unsigned.ipa
     needs: exterakit-verify
     if: github.event_name == 'workflow_dispatch' && inputs.build_full_ipa
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     steps:
-      - name: Free disk space on macOS runner
-        run: |
-          df -h
-          sudo rm -rf /Users/runner/Library/Developer/CoreSimulator/Caches/* || true
-          sudo rm -rf /Users/runner/Library/Android || true
-          sudo rm -rf /usr/local/share/dotnet || true
-          df -h
-
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
+      - name: Select best installed Xcode
+        run: |
+          set -euo pipefail
+          find /Applications -maxdepth 1 -name 'Xcode*.app' -print
+          XCODE_VERSION="$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
+          CANDIDATE="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [[ ! -d "$CANDIDATE" ]]; then
+            CANDIDATE="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          DEVELOPER_DIR="${CANDIDATE}/Contents/Developer"
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Free disk space on macOS runner
+        run: |
+          set -uo pipefail
+          df -h /
+          KEEP="$(cd "${DEVELOPER_DIR%/Contents/Developer}" && pwd -P)"
+          for app in /Applications/Xcode*.app; do
+            if [[ ! -L "$app" && "$(cd "$app" && pwd -P)" != "$KEEP" ]]; then
+              sudo rm -rf "$app" &
+            fi
+          done
+          xcrun simctl shutdown all 2>/dev/null || true
+          xcrun simctl delete all 2>/dev/null || true
+          xcrun simctl runtime delete all 2>/dev/null || true
+          sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet ~/Library/Developer/CoreSimulator/Caches &
+          wait || true
+          df -h /
+          sysctl -n hw.memsize hw.ncpu || true
+
+      - name: Install Metal toolchain
+        run: |
+          set -euo pipefail
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          for attempt in $(seq 1 60); do
+            if xcrun metal --version; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Metal toolchain did not become available"
+          exit 1
+
       - name: Install ccache
-        run: brew install ccache || true
+        run: command -v ccache >/dev/null || brew install ccache
 
       - name: Restore Bazel disk cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/telegram-bazel-cache
-          key: exteragram-bazel-xcode27-${{ hashFiles('versions.json', 'MODULE.bazel', 'Swiftgram/ExteraKit/BUILD') }}
+          key: exteragram-bazel-${{ inputs.runner || 'macos-26' }}-${{ github.run_id }}
           restore-keys: |
-            exteragram-bazel-xcode27-
+            exteragram-bazel-${{ inputs.runner || 'macos-26' }}-
+            exteragram-bazel-
 
       - name: Build full exteraGram-unsigned.ipa
         env:
@@ -69,11 +117,19 @@ jobs:
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           APP_BUNDLE_ID: ${{ inputs.bundle_id || 'com.klanva.exteragram' }}
         run: |
-          python3 ci/extera_ci.py build \
+          python3 -u ci/extera_ci.py build \
             --bundle-id "${APP_BUNDLE_ID}" \
             --configuration release_arm64 \
             --build-number "${GITHUB_RUN_NUMBER:-1322}" \
             --cache-dir "$HOME/telegram-bazel-cache"
+
+      - name: Save Bazel disk cache (even on partial build)
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: exteragram-bazel-${{ inputs.runner || 'macos-26' }}-${{ github.run_id }}
 
       - name: Upload exteraGram-unsigned.ipa
         uses: actions/upload-artifact@v4

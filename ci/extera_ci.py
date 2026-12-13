@@ -78,17 +78,18 @@ def cmd_verify() -> int:
 
 
 def ensure_xcode_and_metal() -> None:
-    versions = json.loads((REPO_ROOT / "versions.json").read_text(encoding="utf-8"))
-    target_xcode = versions.get("xcode", "27.1")
-    candidates = [
-        Path(f"/Applications/Xcode_{target_xcode}.app"),
-        Path("/Applications/Xcode.app"),
-    ] + sorted(Path("/Applications").glob("Xcode*.app"), reverse=True)
-    chosen = next((p for p in candidates if p.is_dir()), None)
-    if chosen is not None:
-        dev_dir = chosen / "Contents" / "Developer"
-        print(f"[ci] Selecting Xcode at {dev_dir}", flush=True)
-        subprocess.run(["sudo", "xcode-select", "-s", str(dev_dir)], check=False)
+    if not os.environ.get("DEVELOPER_DIR"):
+        versions = json.loads((REPO_ROOT / "versions.json").read_text(encoding="utf-8"))
+        target_xcode = versions.get("xcode", "27.1")
+        candidates = [
+            Path(f"/Applications/Xcode_{target_xcode}.app"),
+            Path("/Applications/Xcode.app"),
+        ] + sorted(Path("/Applications").glob("Xcode*.app"), reverse=True)
+        chosen = next((p for p in candidates if p.is_dir()), None)
+        if chosen is not None:
+            dev_dir = chosen / "Contents" / "Developer"
+            print(f"[ci] Selecting Xcode at {dev_dir}", flush=True)
+            subprocess.run(["sudo", "xcode-select", "-s", str(dev_dir)], check=False)
     run(["xcodebuild", "-version"])
 
     metal_check = subprocess.run(["xcrun", "metal", "--version"], capture_output=True)
