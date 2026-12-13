@@ -101,15 +101,24 @@ def ensure_xcode_and_metal() -> None:
 def patch_rules_apple_unsigned() -> None:
     ios_rules = REPO_ROOT / "build-system" / "bazel-rules" / "rules_apple" / "apple" / "internal" / "ios_rules.bzl"
     if not ios_rules.is_file():
-        return
+        raise FileNotFoundError(f"rules_apple ios_rules.bzl missing: {ios_rules}")
     src = ios_rules.read_text(encoding="utf-8")
-    needle = "if platform.is_device:"
-    patched = 'if platform.is_device and "disable_legacy_signing" not in features:'
-    if patched in src:
+    profile_guard = (
+        "    if platform_prerequisites.platform.is_device:\n"
+        "        processor_partials.append(\n"
+        "            partials.provisioning_profile_partial("
+    )
+    patched_guard = profile_guard.replace(
+        "platform.is_device:",
+        'platform.is_device and "disable_legacy_signing" not in features:',
+    )
+    if patched_guard in src:
+        print("[ci] rules_apple ios_rules.bzl already patched for unsigned arm64 CI.")
         return
-    if needle in src:
-        ios_rules.write_text(src.replace(needle, patched), encoding="utf-8")
-        print("[ci] Patched rules_apple ios_rules.bzl for unsigned arm64 CI builds.")
+    if profile_guard not in src:
+        raise RuntimeError("Could not find expected provisioning_profile_partial guard in ios_rules.bzl")
+    ios_rules.write_text(src.replace(profile_guard, patched_guard), encoding="utf-8")
+    print("[ci] Patched rules_apple ios_rules.bzl for unsigned arm64 CI builds.")
 
 
 def patch_bazelrc_for_ci() -> None:
@@ -122,9 +131,12 @@ def patch_bazelrc_for_ci() -> None:
         "",
         marker,
         "build --action_env=PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "build --//Telegram:disableProvisioningProfiles=true",
+        "build --features=disable_legacy_signing",
         "build --jobs=2",
         "build --worker_max_instances=SwiftCompile=1",
-        "build --features=disable_legacy_signing",
+        "build --experimental_ui_max_stdouterr_bytes=-1",
+        "build --@build_bazel_rules_swift//swift:copt=-no-warnings-as-errors",
         "",
     ])
     bazelrc.write_text(existing + extra, encoding="utf-8")
