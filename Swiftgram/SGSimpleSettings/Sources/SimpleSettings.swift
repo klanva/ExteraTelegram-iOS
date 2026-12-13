@@ -236,6 +236,7 @@ public class SGSimpleSettings {
 
     public enum TranslationBackend: String, CaseIterable {
         case `default`
+        case yandex
         case gtranslate
         case system
         // Make sure to update TranslationConfiguration
@@ -270,8 +271,8 @@ public class SGSimpleSettings {
         Keys.bottomTabStyle.rawValue: BottomTabStyleValues.telegram.rawValue,
         Keys.lastAccountFolders.rawValue: [:],
         Keys.localDNSForProxyHost.rawValue: false,
-        Keys.sendLargePhotos.rawValue: false,
-        Keys.outgoingPhotoQuality.rawValue: 70,
+        Keys.sendLargePhotos.rawValue: true,
+        Keys.outgoingPhotoQuality.rawValue: 95,
         Keys.storyStealthMode.rawValue: false,
         Keys.canUseStealthMode.rawValue: true,
         Keys.disableSwipeToRecordStory.rawValue: false,
@@ -294,12 +295,12 @@ public class SGSimpleSettings {
         Keys.disableScrollToNextTopic.rawValue: false,
         Keys.disableChatSwipeOptions.rawValue: false,
         Keys.disableDeleteChatSwipeOption.rawValue: false,
-        Keys.disableGalleryCamera.rawValue: false,
+        Keys.disableGalleryCamera.rawValue: true,
         Keys.disableGalleryCameraPreview.rawValue: false,
         Keys.disableSendAsButton.rawValue: false,
         Keys.disableSnapDeletionEffect.rawValue: false,
-        Keys.stickerSize.rawValue: 100,
-        Keys.stickerTimestamp.rawValue: true,
+        Keys.stickerSize.rawValue: 65,
+        Keys.stickerTimestamp.rawValue: false,
         Keys.hideRecordingButton.rawValue: false,
         Keys.hideTabBar.rawValue: false,
         Keys.showDC.rawValue: false,
@@ -313,11 +314,11 @@ public class SGSimpleSettings {
 //        Keys.allChatsFolderPositionOverride.rawValue: AllChatsFolderPositionOverride.none.rawValue
         Keys.allChatsHidden.rawValue: false,
         Keys.defaultEmojisFirst.rawValue: false,
-        Keys.messageDoubleTapActionOutgoing.rawValue: MessageDoubleTapAction.default.rawValue,
-        Keys.wideChannelPosts.rawValue: false,
+        Keys.messageDoubleTapActionOutgoing.rawValue: MessageDoubleTapAction.edit.rawValue,
+        Keys.wideChannelPosts.rawValue: true,
         Keys.forceEmojiTab.rawValue: false,
-        Keys.hideChannelBottomButton.rawValue: false,
-        Keys.secondsInMessages.rawValue: false,
+        Keys.hideChannelBottomButton.rawValue: true,
+        Keys.secondsInMessages.rawValue: true,
         Keys.forceSystemSharing.rawValue: false,
         Keys.confirmCalls.rawValue: true,
         Keys.videoPIPSwipeDirection.rawValue: VideoPIPSwipeDirection.up.rawValue,
@@ -327,14 +328,14 @@ public class SGSimpleSettings {
         Keys.dismissedSGSuggestions.rawValue: [],
         Keys.duckyAppIconAvailable.rawValue: true,
         Keys.transcriptionBackend.rawValue: TranscriptionBackend.default.rawValue,
-        Keys.translationBackend.rawValue: TranslationBackend.default.rawValue,
+        Keys.translationBackend.rawValue: TranslationBackend.yandex.rawValue,
         Keys.translatorLogsExpiration.rawValue: 0.0,
         Keys.customAppBadge.rawValue: "",
         Keys.canUseNY.rawValue: false,
         Keys.nyStyle.rawValue: NYStyle.default.rawValue,
         Keys.wideTabBar.rawValue: false,
         Keys.tabBarSearchEnabled.rawValue: true,
-        Keys.hideStories.rawValue: false,
+        Keys.hideStories.rawValue: true,
         Keys.warnOnStoriesOpen.rawValue: false,
         Keys.showProfileId.rawValue: true,
         Keys.sendWithReturnKey.rawValue: false,

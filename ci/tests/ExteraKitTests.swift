@@ -62,6 +62,18 @@ struct ExteraKitTestRunner {
         let html = ExteraDataExport.renderStandaloneHTML(chatTitle: "Test", messages: [ExteraExportMessage(id: 1, author: "A", date: Date(), text: "Hi")])
         assertTrue(html.contains("exteraGram Export"), "html export")
 
+        // 6. Engine UserDefaults Sync Verification
+        let cfgSuite = UserDefaults(suiteName: "extera.ci.cfg.\(UUID().uuidString)")!
+        let cfgStore = ExteraConfigStore(defaults: cfgSuite)
+        cfgStore.preferences.avatarCorners = 12.0
+        cfgStore.preferences.disableNumberRounding = true
+        cfgStore.preferences.removeMessageTail = true
+        cfgStore.preferences.replaceEditedWithIcon = true
+        assertEq(cfgSuite.double(forKey: "extera_avatarCorners"), 12.0, "engine sync avatarCorners")
+        assertEq(cfgSuite.bool(forKey: "extera_disableNumberRounding"), true, "engine sync disableNumberRounding")
+        assertEq(cfgSuite.bool(forKey: "extera_removeMessageTail"), true, "engine sync removeMessageTail")
+        assertEq(cfgSuite.bool(forKey: "extera_replaceEditedWithIcon"), true, "engine sync replaceEditedWithIcon")
+
         print("ALL ExteraKit TESTS PASSED (100%)")
     }
 }

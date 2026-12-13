@@ -273,7 +273,9 @@ private final class ItemNode: ASDisplayNode {
             })
         }
         
-        transition.updateAlpha(node: self.badgeContainerNode, alpha: (isEditing || isDisabled || isReordering || unreadCount == 0) ? 0.0 : 1.0)
+        let exteraTabCounterMode = UserDefaults.standard.object(forKey: "extera_tabCounterMode") as? Int ?? 2
+        let exteraHideBadge = exteraTabCounterMode == 2 || (exteraTabCounterMode == 1 && !unreadHasUnmuted)
+        transition.updateAlpha(node: self.badgeContainerNode, alpha: (isEditing || isDisabled || isReordering || unreadCount == 0 || exteraHideBadge) ? 0.0 : 1.0)
         
         let selectionAlpha: CGFloat = selectionFraction * selectionFraction
         let deselectionAlpha: CGFloat = isDisabled ? 0.5 : 1.0// - selectionFraction

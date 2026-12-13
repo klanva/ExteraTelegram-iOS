@@ -253,14 +253,16 @@ private func handleInternetUrl(
             switch exteraRoute {
             case let .openSetting(key):
                 let controller = makeExteraHubController(
+                    context: context,
                     presentationData: presentationData,
                     presentationDataSignal: context.sharedContext.presentationData,
-                    initialSection: key.isEmpty ? "settings" : key
+                    initialSection: key.isEmpty ? "general" : key
                 )
                 navigationController?.pushViewController(controller)
                 return
             case let .openHub(section):
                 let controller = makeExteraHubController(
+                    context: context,
                     presentationData: presentationData,
                     presentationDataSignal: context.sharedContext.presentationData,
                     initialSection: section
@@ -953,6 +955,7 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
                     handleResolvedUrl(.stars)
                 case "exteragram":
                     let controller = makeExteraHubController(
+                        context: context,
                         presentationData: presentationData,
                         presentationDataSignal: context.sharedContext.presentationData
                     )

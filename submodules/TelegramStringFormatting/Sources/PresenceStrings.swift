@@ -578,9 +578,11 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
             return (strings.Presence_online, true)
         } else {
             let difference = timestamp - statusTimestamp
+            let exteraRelativeLastSeen = UserDefaults.standard.object(forKey: "extera_relativeLastSeen") as? Bool ?? true
+            let effectiveExpanded = expanded && !exteraRelativeLastSeen
             if difference < 60 {
                 return (strings.LastSeen_JustNow, false)
-            } else if difference < 60 * 60 && !expanded {
+            } else if difference < 60 * 60 && !effectiveExpanded {
                 let minutes = difference / 60
                 return (strings.LastSeen_MinutesAgo(minutes), false)
             } else {
@@ -600,7 +602,7 @@ public func stringAndActivityForUserPresence(strings: PresentationStrings, dateT
                 if dayDifference == 0 || dayDifference == -1 {
                     let day: RelativeTimestampFormatDay
                     if dayDifference == 0 {
-                        if expanded {
+                        if effectiveExpanded {
                             day = .today
                         } else {
                             let minutes = difference / (60 * 60)

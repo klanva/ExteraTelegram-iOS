@@ -42,9 +42,11 @@
 /* Do not translate */
 "Settings.Translation.Backend.default" = "Telegram";
 /* Do not translate */
+"Settings.Translation.Backend.yandex" = "Yandex";
+/* Do not translate */
 "Settings.Translation.Backend.gtranslate" = "GTranslate";
 "Settings.Translation.Backend.system" = "Система";
-"Settings.Translation.Backend.Notice" = "Swiftgram будет использовать %@, если выбранный сервис перевода недоступен.";
+"Settings.Translation.Backend.Notice" = "exteraGram будет использовать %@, если выбранный сервис перевода недоступен.";
 
 "Settings.Transcription.Header" = "ГОЛОС В ТЕКСТ";
 "Settings.Transcription.Backend" = "Сервис";

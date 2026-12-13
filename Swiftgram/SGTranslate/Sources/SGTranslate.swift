@@ -65,6 +65,26 @@ func sgTranslationDebugFallback(backend: SGSimpleSettings.TranslationBackend, in
     sgTranslationDebugLog("[\(backend.rawValue)] attempting GTranslate fallback for \(inputLength) chars\(sgTranslationDebugLanguages(fromLang: fromLang, toLang: toLang))")
 }
 
+func sgYandexTranslate(text: String, fromLang: String? = nil, toLang: String) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
+    return yandexTranslate(text, toLang)
+    |> map { translatedText in
+        sgTranslationDebugSuccess(backend: .yandex, inputLength: text.count, outputLength: translatedText.count, fromLang: fromLang, toLang: toLang)
+        return (translatedText, [])
+    }
+    |> `catch` { error in
+        sgTranslationDebugError(backend: .yandex, inputLength: text.count, fromLang: fromLang, toLang: toLang, error: error)
+        sgTranslationDebugFallback(backend: .yandex, inputLength: text.count, fromLang: fromLang, toLang: toLang)
+        return sgGTranslate(text: text, fromLang: fromLang, toLang: toLang)
+    }
+}
+
+func sgYandexTranslate(texts: [(String, [MessageTextEntity])], toLang: String) -> Signal<[(String, [MessageTextEntity])], TranslationError> {
+    return combineLatest(texts.map { text, _ in
+        sgYandexTranslate(text: text, toLang: toLang)
+        |> map { $0 ?? ("", []) }
+    })
+}
+
 func sgGTranslate(text: String, fromLang: String? = nil, toLang: String) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
     return gtranslate(text, toLang)
     |> map { translatedText in
@@ -80,6 +100,8 @@ func sgGTranslate(text: String, fromLang: String? = nil, toLang: String) -> Sign
 func sgWrappedTranslateSingle(text: String, toLang: String, `default`: Signal<(String, [MessageTextEntity])?, TranslationError>) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
     let backend = SGSimpleSettings.shared.translationBackendEnum
     switch backend {
+    case .yandex:
+        return sgYandexTranslate(text: text, toLang: toLang)
     case .gtranslate:
         return sgGTranslate(text: text, toLang: toLang)
     case .system:
@@ -126,6 +148,8 @@ func sgGTranslate(texts: [(String, [MessageTextEntity])], toLang: String) -> Sig
 func sgWrappedTranslateMultiple(texts: [(String, [MessageTextEntity])], toLang: String, `default`: Signal<[(String, [MessageTextEntity])], TranslationError>) -> Signal<[(String, [MessageTextEntity])], TranslationError> {
     let backend = SGSimpleSettings.shared.translationBackendEnum
     switch backend {
+    case .yandex:
+        return sgYandexTranslate(texts: texts, toLang: toLang)
     case .gtranslate:
         return sgGTranslate(texts: texts, toLang: toLang)
     case .system:
@@ -201,6 +225,9 @@ func sgTranslateRawText(account: Account, text: String, fromLang: String?, toLan
         return .complete()
     }
     let backend = SGSimpleSettings.shared.translationBackendEnum
+    if !forceGTranslate && backend == .yandex {
+        return sgYandexTranslate(text: text, fromLang: fromLang, toLang: toLang)
+    }
     if forceGTranslate || backend == .gtranslate {
         return sgGTranslate(text: text, fromLang: fromLang, toLang: toLang)
     }

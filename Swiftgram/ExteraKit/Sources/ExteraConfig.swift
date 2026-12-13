@@ -1,6 +1,9 @@
 import Foundation
 
 // MARK: - Pure exteraGram 13.2.2 Settings (ZERO AyuGram, ZERO Telemetry)
+// All engine keys are mirrored directly to UserDefaults.standard so low-level
+// Telegram-iOS submodules (AvatarNode, Display, TelegramPresentationData,
+// ChatListUI, BrowserUI, ChatMessage*) read them live with zero extra Bazel deps.
 
 public enum ExteraAIProvider: String, Codable, CaseIterable, Identifiable {
     case gemini
@@ -89,27 +92,63 @@ public struct ExteraCustomPill: Identifiable, Codable, Equatable {
 }
 
 public struct ExteraPreferences: Codable, Equatable {
-    // Inline Results (exteraGram 13.2.2)
+    // 1. General (Основные) — wired directly into Telegram-iOS engine
+    public var disableNumberRounding: Bool = false
+    public var inAppVibration: Bool = true
+    public var filterZalgoEnabled: Bool = true
+    public var relativeLastSeen: Bool = true
+    public var hideArchiveFolder: Bool = false
+    public var disableUnarchiveSwipe: Bool = true
+    public var enableAdBlock: Bool = true
+
+    // 2. Appearance (Внешний вид) — wired directly into AvatarNode & ChatListUI
+    public var avatarCorners: Double = 28.0
+    public var singleCornerRadius: Bool = true
+    public var titleTextMode: Int = 2 // 0=Чаты, 1=exteraGram, 2=@username, 3=Имя
+    public var hideFloatingButton: Bool = true
+    public var tabCounterMode: Int = 2 // 0=Все, 1=Незаглушённые, 2=Откл.
+
+    // 3. Chats & Messages (Чаты и Сообщения) — wired directly into ChatMessage* nodes
+    public var stickerShape: Int = 1 // 0=Прямоугольная, 1=Закруглённая, 2=Сообщение
+    public var replyColors: Bool = true
+    public var replyEmoji: Bool = true
+    public var replyBackground: Bool = true
+    public var hideReactionsPrivate: Bool = false
+    public var hideReactionsGroups: Bool = false
+    public var hideReactionsChannels: Bool = false
+    public var telegramAiEnabled: Bool = false
+    public var disableGreetingSticker: Bool = false
+    public var hideKeyboardOnScroll: Bool = true
+    public var addCommaAfterMention: Bool = true
+    public var removeMessageTail: Bool = true
+    public var replaceEditedWithIcon: Bool = true
+    public var showForwardsCount: Bool = true
+    public var hideShareButton: Bool = false
+    public var doubleTapSeekSec: Double = 10.0
+
+    // 4. Inline Results (Инлайн-вычисления v13.2.2)
     public var inlineMathEnabled: Bool = true
     public var inlineCurrencyEnabled: Bool = true
     public var inlineUnitsEnabled: Bool = true
     public var inlineTimeZonesEnabled: Bool = true
 
-    // Chats & Utilities (exteraGram 13.2.2)
+    // 5. Context Menu & Message Tools (Меню сообщения exteraGram)
     public var hexColorPreviewEnabled: Bool = true
-    public var filterZalgoEnabled: Bool = true
-    public var disableNumberRounding: Bool = true
     public var botReferralGuardEnabled: Bool = true
     public var ipInspectorEnabled: Bool = true
     public var platformFingerprintEnabled: Bool = true
+    public var showCopyPhotoAction: Bool = true
     public var showRepeatAction: Bool = true
     public var showMessageShotAction: Bool = true
     public var showAIAction: Bool = true
+    public var showDetailsAction: Bool = true
+    public var showExportChatAction: Bool = true
+    public var showLyricsAction: Bool = true
     public var messageShotHideAuthor: Bool = false
     public var messageShotShowTime: Bool = true
     public var messageShotWatermark: Bool = false
 
-    // Pill Stack (exteraGram 13.2.2)
+    // 6. Pill Stack (exteraGram 13.2.2)
     public var pillStackEnabled: Bool = true
     public var weatherCity: String = "Москва"
     public var weatherLat: Double = 55.7558
@@ -141,7 +180,7 @@ public struct ExteraPreferences: Codable, Equatable {
         )
     ]
 
-    // AI Chat & Free Replacement of Telegram AI (exteraGram 13.2.2)
+    // 7. AI Chat (Direct HTTPS to user's own API key, ZERO relay)
     public var aiProvider: ExteraAIProvider = .gemini
     public var aiApiKey: String = ""
     public var aiBaseURL: String = ExteraAIProvider.gemini.defaultBaseURL
@@ -155,7 +194,7 @@ public struct ExteraPreferences: Codable, Equatable {
         ExteraAIRole(id: "coder", name: "Инженер", systemPrompt: "Помогай с кодом, архитектурой и отладкой чётко и без лишней воды.", temperature: 0.3, reasoningEnabled: true)
     ]
 
-    // JS Plugins (JavaScriptCore + Static Security Analyzer)
+    // 8. JS Plugins (JavaScriptCore + Static Security Analyzer)
     public var pluginsEnabled: Bool = true
     public var pluginsSafeMode: Bool = false
     public var pluginsStaticAnalysis: Bool = true
@@ -165,7 +204,7 @@ public struct ExteraPreferences: Codable, Equatable {
         "extera.quick_replies"
     ]
 
-    // Self-Hosted Linux SSH Push Relay (NO official Telegram app needed)
+    // 9. Self-Hosted Linux SSH Push Relay (NO official Telegram app needed)
     public var relayServerHost: String = "root@your-linux-vps"
     public var barkServerURL: String = "https://api.day.app"
     public var barkDeviceKey: String = ""
@@ -177,7 +216,7 @@ public struct ExteraPreferences: Codable, Equatable {
 public final class ExteraConfigStore: ObservableObject {
     public static let shared = ExteraConfigStore()
     private let defaults: UserDefaults
-    private let key = "exteragram.native.preferences.v1"
+    private let key = "exteragram.native.preferences.v2"
 
     @Published public var preferences: ExteraPreferences {
         didSet { save() }
@@ -191,12 +230,50 @@ public final class ExteraConfigStore: ObservableObject {
         } else {
             self.preferences = ExteraPreferences()
         }
+        syncEngineKeys()
     }
 
     public func save() {
         if let data = try? JSONEncoder().encode(preferences) {
             defaults.set(data, forKey: key)
         }
+        syncEngineKeys()
+    }
+
+    /// Mirrors every engine-level preference to flat UserDefaults keys read synchronously
+    /// by AvatarNode, Display, TelegramPresentationData, ChatListUI, BrowserUI & ChatMessage*.
+    public func syncEngineKeys() {
+        let p = preferences
+        defaults.set(p.disableNumberRounding, forKey: "extera_disableNumberRounding")
+        defaults.set(p.inAppVibration, forKey: "extera_inAppVibration")
+        defaults.set(p.filterZalgoEnabled, forKey: "extera_filterZalgo")
+        defaults.set(p.relativeLastSeen, forKey: "extera_relativeLastSeen")
+        defaults.set(p.hideArchiveFolder, forKey: "extera_hideArchiveFolder")
+        defaults.set(p.disableUnarchiveSwipe, forKey: "extera_disableUnarchiveSwipe")
+        defaults.set(p.enableAdBlock, forKey: "extera_enableAdBlock")
+
+        defaults.set(p.avatarCorners, forKey: "extera_avatarCorners")
+        defaults.set(p.singleCornerRadius, forKey: "extera_singleCornerRadius")
+        defaults.set(p.titleTextMode, forKey: "extera_titleTextMode")
+        defaults.set(p.hideFloatingButton, forKey: "extera_hideFloatingButton")
+        defaults.set(p.tabCounterMode, forKey: "extera_tabCounterMode")
+
+        defaults.set(p.stickerShape, forKey: "extera_stickerShape")
+        defaults.set(p.replyColors, forKey: "extera_replyColors")
+        defaults.set(p.replyEmoji, forKey: "extera_replyEmoji")
+        defaults.set(p.replyBackground, forKey: "extera_replyBackground")
+        defaults.set(p.hideReactionsPrivate, forKey: "extera_hideReactionsPrivate")
+        defaults.set(p.hideReactionsGroups, forKey: "extera_hideReactionsGroups")
+        defaults.set(p.hideReactionsChannels, forKey: "extera_hideReactionsChannels")
+        defaults.set(p.telegramAiEnabled, forKey: "extera_telegramAiEnabled")
+        defaults.set(p.disableGreetingSticker, forKey: "extera_disableGreetingSticker")
+        defaults.set(p.hideKeyboardOnScroll, forKey: "extera_hideKeyboardOnScroll")
+        defaults.set(p.addCommaAfterMention, forKey: "extera_addCommaAfterMention")
+        defaults.set(p.removeMessageTail, forKey: "extera_removeMessageTail")
+        defaults.set(p.replaceEditedWithIcon, forKey: "extera_replaceEditedWithIcon")
+        defaults.set(p.showForwardsCount, forKey: "extera_showForwardsCount")
+        defaults.set(p.hideShareButton, forKey: "extera_hideShareButton")
+        defaults.set(p.doubleTapSeekSec, forKey: "extera_doubleTapSeekSec")
     }
 
     public func exportJSON() -> String? {

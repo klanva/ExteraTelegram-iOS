@@ -267,6 +267,21 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
             }
             
             let contentController = WKUserContentController()
+            if UserDefaults.standard.object(forKey: "extera_enableAdBlock") as? Bool ?? true {
+                let adBlockRules = """
+                [
+                  {"trigger":{"url-filter":".*","if-domain":["*doubleclick.net","*googlesyndication.com","*googleadservices.com","*google-analytics.com","*googletagmanager.com","*adservice.google.com","*mc.yandex.ru","*an.yandex.ru","*adfox.ru","*taboola.com","*outbrain.com","*criteo.com","*criteo.net","*adnxs.com","*amazon-adsystem.com","*pubmatic.com","*rubiconproject.com","*openx.net","*scorecardresearch.com","*hotjar.com","*facebook.net","*ads.vk.com","*top-fwz1.mail.ru"]},"action":{"type":"block"}}
+                ]
+                """
+                WKContentRuleListStore.default()?.compileContentRuleList(
+                    forIdentifier: "exteraGramAdBlockV1",
+                    encodedContentRuleList: adBlockRules
+                ) { ruleList, _ in
+                    if let ruleList {
+                        contentController.add(ruleList)
+                    }
+                }
+            }
             let videoScript = WKUserScript(source: videoSource, injectionTime: .atDocumentStart, forMainFrameOnly: false)
             contentController.addUserScript(videoScript)
             let touchScript = WKUserScript(source: setupTouchObservers, injectionTime: .atDocumentStart, forMainFrameOnly: false)

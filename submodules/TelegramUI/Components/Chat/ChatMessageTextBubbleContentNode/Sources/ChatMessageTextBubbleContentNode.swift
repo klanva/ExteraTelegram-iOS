@@ -588,9 +588,63 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                         }
                     }
                     
-                    attributedText = stringWithAppliedEntities(rawText, entities: entities, strings: item.presentationData.strings, dateTimeFormat: item.presentationData.dateTimeFormat, baseColor: messageTheme.primaryTextColor, linkColor: messageTheme.linkTextColor, baseQuoteTintColor: mainColor, baseQuoteSecondaryTintColor: secondaryColor, baseQuoteTertiaryTintColor: tertiaryColor, codeBlockTitleColor: codeBlockTitleColor, codeBlockAccentColor: codeBlockAccentColor, codeBlockBackgroundColor: codeBlockBackgroundColor, codeBlockFillColor: codeBlockFillColor, baseFont: textFont, linkFont: textFont, boldFont: messageBodyFonts.body.bold, italicFont: messageBodyFonts.body.italic, boldItalicFont: messageBodyFonts.body.boldItalic, fixedFont: item.presentationData.messageFixedFont, blockQuoteFont: item.presentationData.messageBlockQuoteFont, blockFonts: messageBodyFonts.blockFonts, underlineLinks: underlineLinks, message: item.message, adjustQuoteFontSize: true, cachedMessageSyntaxHighlight: cachedMessageSyntaxHighlight)
+                    let exteraRenderText: String
+                    if UserDefaults.standard.object(forKey: "extera_filterZalgo") as? Bool ?? true {
+                        var out = String.UnicodeScalarView()
+                        out.reserveCapacity(rawText.unicodeScalars.count)
+                        var combiningRun = 0
+                        for scalar in rawText.unicodeScalars {
+                            let v = scalar.value
+                            let isCombining = (v >= 0x0300 && v <= 0x036F)
+                                || (v >= 0x1AB0 && v <= 0x1AFF)
+                                || (v >= 0x1DC0 && v <= 0x1DFF)
+                                || (v >= 0x20D0 && v <= 0x20FF)
+                                || (v >= 0xFE20 && v <= 0xFE2F)
+                            if isCombining {
+                                combiningRun += 1
+                                if combiningRun <= 1 {
+                                    out.append(scalar)
+                                } else {
+                                    out.append(UnicodeScalar(0x200B)!)
+                                }
+                            } else {
+                                combiningRun = 0
+                                out.append(scalar)
+                            }
+                        }
+                        exteraRenderText = String(out)
+                    } else {
+                        exteraRenderText = rawText
+                    }
+                    attributedText = stringWithAppliedEntities(exteraRenderText, entities: entities, strings: item.presentationData.strings, dateTimeFormat: item.presentationData.dateTimeFormat, baseColor: messageTheme.primaryTextColor, linkColor: messageTheme.linkTextColor, baseQuoteTintColor: mainColor, baseQuoteSecondaryTintColor: secondaryColor, baseQuoteTertiaryTintColor: tertiaryColor, codeBlockTitleColor: codeBlockTitleColor, codeBlockAccentColor: codeBlockAccentColor, codeBlockBackgroundColor: codeBlockBackgroundColor, codeBlockFillColor: codeBlockFillColor, baseFont: textFont, linkFont: textFont, boldFont: messageBodyFonts.body.bold, italicFont: messageBodyFonts.body.italic, boldItalicFont: messageBodyFonts.body.boldItalic, fixedFont: item.presentationData.messageFixedFont, blockQuoteFont: item.presentationData.messageBlockQuoteFont, blockFonts: messageBodyFonts.blockFonts, underlineLinks: underlineLinks, message: item.message, adjustQuoteFontSize: true, cachedMessageSyntaxHighlight: cachedMessageSyntaxHighlight)
                 } else if !rawText.isEmpty {
-                    attributedText = NSAttributedString(string: rawText, font: textFont, textColor: messageTheme.primaryTextColor)
+                    let exteraPlainText: String
+                    if UserDefaults.standard.object(forKey: "extera_filterZalgo") as? Bool ?? true {
+                        var out = String.UnicodeScalarView()
+                        out.reserveCapacity(rawText.unicodeScalars.count)
+                        var combiningRun = 0
+                        for scalar in rawText.unicodeScalars {
+                            let v = scalar.value
+                            let isCombining = (v >= 0x0300 && v <= 0x036F)
+                                || (v >= 0x1AB0 && v <= 0x1AFF)
+                                || (v >= 0x1DC0 && v <= 0x1DFF)
+                                || (v >= 0x20D0 && v <= 0x20FF)
+                                || (v >= 0xFE20 && v <= 0xFE2F)
+                            if isCombining {
+                                combiningRun += 1
+                                if combiningRun <= 1 {
+                                    out.append(scalar)
+                                }
+                            } else {
+                                combiningRun = 0
+                                out.append(scalar)
+                            }
+                        }
+                        exteraPlainText = String(out)
+                    } else {
+                        exteraPlainText = rawText
+                    }
+                    attributedText = NSAttributedString(string: exteraPlainText, font: textFont, textColor: messageTheme.primaryTextColor)
                 } else {
                     attributedText = NSAttributedString(string: " ", font: textFont, textColor: messageTheme.primaryTextColor)
                 }

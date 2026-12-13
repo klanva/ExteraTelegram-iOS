@@ -947,8 +947,11 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                 
                 node.backgroundView.frame = backgroundFrame
                 
+                let exteraReplyEmoji = UserDefaults.standard.object(forKey: "extera_replyEmoji") as? Bool ?? true
+                let exteraReplyBackground = UserDefaults.standard.object(forKey: "extera_replyBackground") as? Bool ?? true
+                let exteraReplyColors = UserDefaults.standard.object(forKey: "extera_replyColors") as? Bool ?? true
                 var pattern: MessageInlineBlockBackgroundView.Pattern?
-                if let backgroundEmojiId = author?.backgroundEmojiId {
+                if exteraReplyEmoji, let backgroundEmojiId = author?.backgroundEmojiId {
                     pattern = MessageInlineBlockBackgroundView.Pattern(
                         context: arguments.context,
                         fileId: backgroundEmojiId,
@@ -959,7 +962,7 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                         emptyCorner: giftEmojiFileId != nil
                     )
                 }
-                var isTransparent: Bool = false
+                var isTransparent: Bool = !exteraReplyBackground
                 if case .standalone = arguments.type {
                     isTransparent = true
                 }
@@ -972,9 +975,9 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                 node.backgroundView.update(
                     size: backgroundFrame.size,
                     isTransparent: isTransparent,
-                    primaryColor: mainColor,
-                    secondaryColor: secondaryColor,
-                    thirdColor: tertiaryColor,
+                    primaryColor: exteraReplyColors ? mainColor : arguments.presentationData.theme.theme.chat.message.incoming.accentTextColor,
+                    secondaryColor: exteraReplyColors ? secondaryColor : nil,
+                    thirdColor: exteraReplyColors ? tertiaryColor : nil,
                     backgroundColor: nil,
                     pattern: pattern,
                     animation: animation

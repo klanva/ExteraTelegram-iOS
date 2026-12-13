@@ -1231,6 +1231,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             self.isDraggingForOverscrollAction = true
             self.isInteractivelyScrollingValue = true
             self.isInteractivelyScrollingPromise.set(true)
+            if UserDefaults.standard.object(forKey: "extera_hideKeyboardOnScroll") as? Bool ?? true {
+                self.view.window?.endEditing(true)
+            }
             //self.pinToTopStableId = nil
             self.beganDragging?()
         }

@@ -258,5 +258,12 @@ public func stringForMessageTimestampStatus(
         }
     }
     
+    if UserDefaults.standard.object(forKey: "extera_showForwardsCount") as? Bool ?? true,
+       let forwardAttr = message._asMessage().attributes.first(where: { $0 is ForwardCountMessageAttribute }) as? ForwardCountMessageAttribute,
+       forwardAttr.count > 0 {
+        let formattedForwards = compactNumericCountString(forwardAttr.count, decimalSeparator: dateTimeFormat.decimalSeparator)
+        dateText = "↪ \(formattedForwards)  \(dateText)"
+    }
+    
     return dateText
 }

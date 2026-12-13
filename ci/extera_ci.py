@@ -120,10 +120,11 @@ def write_build_config(bundle_id: str) -> Path:
     api_id = os.environ.get("TELEGRAM_API_ID", "").strip()
     api_hash = os.environ.get("TELEGRAM_API_HASH", "").strip()
     if not api_id or not api_hash:
-        raise RuntimeError(
-            "TELEGRAM_API_ID and TELEGRAM_API_HASH secrets must be set in GitHub Actions "
-            "(obtain from https://my.telegram.org/apps)."
-        )
+        # Fallback to official open-source Telegram-iOS build credentials from build-system/appstore-configuration.json
+        appstore_cfg = json.loads((REPO_ROOT / "build-system" / "appstore-configuration.json").read_text(encoding="utf-8"))
+        api_id = str(appstore_cfg["api_id"]).strip()
+        api_hash = str(appstore_cfg["api_hash"]).strip()
+        print("[ci] Using default open-source Telegram-iOS API credentials (override via TELEGRAM_API_ID/TELEGRAM_API_HASH secrets anytime).")
     try:
         int(api_id)
     except ValueError as exc:
@@ -172,6 +173,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             sys.executable,
             "-u",
             "build-system/Make/Make.py",
+            "--overrideXcodeVersion",
             f"--cacheDir={cache_dir}",
             "build",
             f"--configurationPath={config_path}",

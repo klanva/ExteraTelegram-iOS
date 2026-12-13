@@ -4192,6 +4192,14 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             
             let isPremium = peerView.peers[peerView.peerId]?.isPremium
             strongSelf.isPremium = isPremium ?? false
+            if let selfUser = peerView.peers[peerView.peerId] as? TelegramUser {
+                if let username = selfUser.addressName, !username.isEmpty {
+                    UserDefaults.standard.set(username, forKey: "extera_cachedUsername")
+                }
+                if let firstName = selfUser.firstName, !firstName.isEmpty {
+                    UserDefaults.standard.set(firstName, forKey: "extera_cachedFirstName")
+                }
+            }
             
             let (_, items) = countAndFilterItems
             var filterItems: [ChatListFilterTabEntry] = []
@@ -7419,7 +7427,25 @@ private final class ChatListLocationContext {
         switch location {
         case let .chatList(groupId):
             if groupId == .root {
-                defaultTitle = presentationData.strings.DialogList_Title
+                let exteraTitleMode = UserDefaults.standard.object(forKey: "extera_titleTextMode") as? Int ?? 1
+                switch exteraTitleMode {
+                case 1:
+                    defaultTitle = "exteraGram"
+                case 2:
+                    if let cachedUsername = UserDefaults.standard.string(forKey: "extera_cachedUsername"), !cachedUsername.isEmpty {
+                        defaultTitle = cachedUsername
+                    } else {
+                        defaultTitle = "exteraGram"
+                    }
+                case 3:
+                    if let cachedFirstName = UserDefaults.standard.string(forKey: "extera_cachedFirstName"), !cachedFirstName.isEmpty {
+                        defaultTitle = cachedFirstName
+                    } else {
+                        defaultTitle = presentationData.strings.DialogList_Title
+                    }
+                default:
+                    defaultTitle = presentationData.strings.DialogList_Title
+                }
             } else {
                 defaultTitle = presentationData.strings.ChatList_ArchivedChatsTitle
             }
@@ -7490,6 +7516,8 @@ private final class ChatListLocationContext {
                             self?.parentController?.editPressed()
                         }
                     )
+                } else if UserDefaults.standard.object(forKey: "extera_hideFloatingButton") as? Bool ?? true {
+                    self.rightButton = nil
                 } else {
                     self.rightButton = NavigationBarComponent.Button(id: "compose",
                         content: .icon(imageName: "Chat List/ComposeIcon"),

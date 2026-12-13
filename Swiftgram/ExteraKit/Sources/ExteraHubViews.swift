@@ -1,14 +1,19 @@
 import Foundation
 import SwiftUI
 import UIKit
+import AccountContext
 import Display
+import Postbox
 import SwiftSignalKit
+import TelegramCore
 import TelegramPresentationData
+import SGSimpleSettings
 import SGSwiftUI
 
 // MARK: - Public ViewController Factories (mounted natively on Telegram's NavigationController)
 
 public func makeExteraHubController(
+    context: AccountContext? = nil,
     presentationData: PresentationData,
     presentationDataSignal: Signal<PresentationData, NoError>,
     initialSection: String? = nil
@@ -18,7 +23,50 @@ public func makeExteraHubController(
         presentationData: presentationData,
         presentationDataSignal: presentationDataSignal
     ) {
-        ExteraHubRootView(initialSection: initialSection)
+        ExteraHubRootView(context: context, initialSection: initialSection)
+    }
+}
+
+public func makeExteraFeedController(
+    context: AccountContext,
+    presentationData: PresentationData,
+    presentationDataSignal: Signal<PresentationData, NoError>
+) -> ViewController {
+    return SGSwiftUIController(
+        title: "Лента каналов",
+        presentationData: presentationData,
+        presentationDataSignal: presentationDataSignal
+    ) {
+        ExteraChannelFeedView(context: context)
+    }
+}
+
+public func makeExteraMessageDetailsController(
+    presentationData: PresentationData,
+    presentationDataSignal: Signal<PresentationData, NoError>,
+    payload: ExteraMessageDetailsPayload
+) -> ViewController {
+    return SGSwiftUIController(
+        title: "Детали сообщения",
+        presentationData: presentationData,
+        presentationDataSignal: presentationDataSignal
+    ) {
+        ExteraMessageDetailsView(payload: payload)
+    }
+}
+
+public func makeExteraLyricsController(
+    presentationData: PresentationData,
+    presentationDataSignal: Signal<PresentationData, NoError>,
+    artist: String,
+    title: String
+) -> ViewController {
+    return SGSwiftUIController(
+        title: title.isEmpty ? "Текст песни" : title,
+        presentationData: presentationData,
+        presentationDataSignal: presentationDataSignal
+    ) {
+        ExteraLyricsView(artist: artist, title: title)
     }
 }
 
@@ -80,9 +128,217 @@ public func makeExteraIPInspectorController(
     }
 }
 
-// MARK: - Hub Root View
+// MARK: - Live Bridge to SGSimpleSettings (real Telegram-iOS engine switches)
+
+private final class ExteraSGBridge: ObservableObject {
+    static let shared = ExteraSGBridge()
+    private let sg = SGSimpleSettings.shared
+
+    var translationBackend: SGSimpleSettings.TranslationBackend {
+        get { sg.translationBackendEnum }
+        set { objectWillChange.send(); sg.translationBackend = newValue.rawValue }
+    }
+    var quickTranslateButton: Bool {
+        get { sg.quickTranslateButton }
+        set { objectWillChange.send(); sg.quickTranslateButton = newValue }
+    }
+    var secondsInMessages: Bool {
+        get { sg.secondsInMessages }
+        set { objectWillChange.send(); sg.secondsInMessages = newValue }
+    }
+    var downloadSpeedBoost: SGSimpleSettings.DownloadSpeedBoostValues {
+        get { SGSimpleSettings.DownloadSpeedBoostValues(rawValue: sg.downloadSpeedBoost) ?? .none }
+        set { objectWillChange.send(); sg.downloadSpeedBoost = newValue.rawValue }
+    }
+    var uploadSpeedBoost: Bool {
+        get { sg.uploadSpeedBoost }
+        set { objectWillChange.send(); sg.uploadSpeedBoost = newValue }
+    }
+    var hidePhoneInSettings: Bool {
+        get { sg.hidePhoneInSettings }
+        set { objectWillChange.send(); sg.hidePhoneInSettings = newValue }
+    }
+    var showProfileId: Bool {
+        get { sg.showProfileId }
+        set { objectWillChange.send(); sg.showProfileId = newValue }
+    }
+    var showDC: Bool {
+        get { sg.showDC }
+        set { objectWillChange.send(); sg.showDC = newValue }
+    }
+    var showRegDate: Bool {
+        get { sg.showRegDate }
+        set { objectWillChange.send(); sg.showRegDate = newValue }
+    }
+    var showCreationDate: Bool {
+        get { sg.showCreationDate }
+        set { objectWillChange.send(); sg.showCreationDate = newValue }
+    }
+    var confirmCalls: Bool {
+        get { sg.confirmCalls }
+        set { objectWillChange.send(); sg.confirmCalls = newValue }
+    }
+    var forceSnow: Bool {
+        get { sg.nyStyle == SGSimpleSettings.NYStyle.snow.rawValue }
+        set {
+            objectWillChange.send()
+            sg.canUseNY = true
+            sg.nyStyle = newValue ? SGSimpleSettings.NYStyle.snow.rawValue : SGSimpleSettings.NYStyle.default.rawValue
+        }
+    }
+    var hideStories: Bool {
+        get { sg.hideStories }
+        set { objectWillChange.send(); sg.hideStories = newValue }
+    }
+    var warnOnStoriesOpen: Bool {
+        get { sg.warnOnStoriesOpen }
+        set { objectWillChange.send(); sg.warnOnStoriesOpen = newValue }
+    }
+    var disableSwipeToRecordStory: Bool {
+        get { sg.disableSwipeToRecordStory }
+        set { objectWillChange.send(); sg.disableSwipeToRecordStory = newValue }
+    }
+    var allChatsHidden: Bool {
+        get { sg.allChatsHidden }
+        set { objectWillChange.send(); sg.allChatsHidden = newValue }
+    }
+    var compactFolderNames: Bool {
+        get { sg.compactFolderNames }
+        set { objectWillChange.send(); sg.compactFolderNames = newValue }
+    }
+    var rememberLastFolder: Bool {
+        get { sg.rememberLastFolder }
+        set { objectWillChange.send(); sg.rememberLastFolder = newValue }
+    }
+    var compactChatList: Bool {
+        get { sg.compactChatList }
+        set { objectWillChange.send(); sg.compactChatList = newValue }
+    }
+    var hideTabBar: Bool {
+        get { sg.hideTabBar }
+        set { objectWillChange.send(); sg.hideTabBar = newValue }
+    }
+    var showTabNames: Bool {
+        get { sg.showTabNames }
+        set { objectWillChange.send(); sg.showTabNames = newValue }
+    }
+    var tabBarSearchEnabled: Bool {
+        get { sg.tabBarSearchEnabled }
+        set { objectWillChange.send(); sg.tabBarSearchEnabled = newValue }
+    }
+    var wideTabBar: Bool {
+        get { sg.wideTabBar }
+        set { objectWillChange.send(); sg.wideTabBar = newValue }
+    }
+    var stickerSize: Double {
+        get { Double(sg.stickerSize) }
+        set { objectWillChange.send(); sg.stickerSize = Int32(newValue.rounded()) }
+    }
+    var stickerTimestamp: Bool {
+        get { sg.stickerTimestamp }
+        set { objectWillChange.send(); sg.stickerTimestamp = newValue }
+    }
+    var wideChannelPosts: Bool {
+        get { sg.wideChannelPosts }
+        set { objectWillChange.send(); sg.wideChannelPosts = newValue }
+    }
+    var hideChannelBottomButton: Bool {
+        get { sg.hideChannelBottomButton }
+        set { objectWillChange.send(); sg.hideChannelBottomButton = newValue }
+    }
+    var disableScrollToNextChannel: Bool {
+        get { sg.disableScrollToNextChannel }
+        set { objectWillChange.send(); sg.disableScrollToNextChannel = newValue }
+    }
+    var disableScrollToNextTopic: Bool {
+        get { sg.disableScrollToNextTopic }
+        set { objectWillChange.send(); sg.disableScrollToNextTopic = newValue }
+    }
+    var disableSendAsButton: Bool {
+        get { sg.disableSendAsButton }
+        set { objectWillChange.send(); sg.disableSendAsButton = newValue }
+    }
+    var hideRecordingButton: Bool {
+        get { sg.hideRecordingButton }
+        set { objectWillChange.send(); sg.hideRecordingButton = newValue }
+    }
+    var disableSnapDeletionEffect: Bool {
+        get { sg.disableSnapDeletionEffect }
+        set { objectWillChange.send(); sg.disableSnapDeletionEffect = newValue }
+    }
+    var doubleTapOutgoingEdit: Bool {
+        get { sg.messageDoubleTapActionOutgoing == SGSimpleSettings.MessageDoubleTapAction.edit.rawValue }
+        set {
+            objectWillChange.send()
+            sg.messageDoubleTapActionOutgoing = newValue
+                ? SGSimpleSettings.MessageDoubleTapAction.edit.rawValue
+                : SGSimpleSettings.MessageDoubleTapAction.default.rawValue
+        }
+    }
+    var sendLargePhotos: Bool {
+        get { sg.sendLargePhotos }
+        set { objectWillChange.send(); sg.sendLargePhotos = newValue }
+    }
+    var outgoingPhotoQuality: Double {
+        get { Double(sg.outgoingPhotoQuality) }
+        set { objectWillChange.send(); sg.outgoingPhotoQuality = Int32(newValue.rounded()) }
+    }
+    var disableGalleryCamera: Bool {
+        get { sg.disableGalleryCamera }
+        set { objectWillChange.send(); sg.disableGalleryCamera = newValue }
+    }
+    var startTelescopeWithRearCam: Bool {
+        get { sg.startTelescopeWithRearCam }
+        set { objectWillChange.send(); sg.startTelescopeWithRearCam = newValue }
+    }
+    var swipeToPiP: Bool {
+        get { sg.videoPIPSwipeDirection == SGSimpleSettings.VideoPIPSwipeDirection.up.rawValue }
+        set {
+            objectWillChange.send()
+            sg.videoPIPSwipeDirection = newValue
+                ? SGSimpleSettings.VideoPIPSwipeDirection.up.rawValue
+                : SGSimpleSettings.VideoPIPSwipeDirection.none.rawValue
+        }
+    }
+    var videoControlsInFooter: Bool {
+        get { sg.videoControlsInFooter }
+        set { objectWillChange.send(); sg.videoControlsInFooter = newValue }
+    }
+    var combinedMediaViewer: Bool {
+        get { sg.combinedMediaViewer }
+        set { objectWillChange.send(); sg.combinedMediaViewer = newValue }
+    }
+    var transcriptionApple: Bool {
+        get { sg.transcriptionBackend == SGSimpleSettings.TranscriptionBackend.apple.rawValue }
+        set {
+            objectWillChange.send()
+            sg.transcriptionBackend = newValue
+                ? SGSimpleSettings.TranscriptionBackend.apple.rawValue
+                : SGSimpleSettings.TranscriptionBackend.default.rawValue
+        }
+    }
+    var inputToolbar: Bool {
+        get { sg.inputToolbar }
+        set { objectWillChange.send(); sg.inputToolbar = newValue }
+    }
+    var sendWithReturnKey: Bool {
+        get { sg.sendWithReturnKey }
+        set { objectWillChange.send(); sg.sendWithReturnKey = newValue }
+    }
+    var forceEmojiTab: Bool {
+        get { sg.forceEmojiTab }
+        set { objectWillChange.send(); sg.forceEmojiTab = newValue }
+    }
+    var defaultEmojisFirst: Bool {
+        get { sg.defaultEmojisFirst }
+        set { objectWillChange.send(); sg.defaultEmojisFirst = newValue }
+    }
+}
+
+// MARK: - Root Hub (Mirrors exteraGram's 3 Main Sections + Live Tools)
 
 struct ExteraHubRootView: View {
+    let context: AccountContext?
     let initialSection: String?
     @ObservedObject private var store = ExteraConfigStore.shared
     @ObservedObject private var pillEngine = ExteraPillStackEngine.shared
@@ -92,7 +348,6 @@ struct ExteraHubRootView: View {
 
     var body: some View {
         List {
-            // 1. Live Pill Stack preview right at the top of exteraGram Hub
             if store.preferences.pillStackEnabled {
                 Section(header: Text("Pill Stack")) {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -125,36 +380,50 @@ struct ExteraHubRootView: View {
                     } label: {
                         HStack {
                             Image(systemName: "arrow.clockwise")
-                            Text("Обновить пилюли и курсы")
+                            Text("Обновить виджеты и курсы")
                         }
                     }
                 }
             }
 
-            // 2. Signature exteraGram 13.2.2 Modules
-            Section(header: Text("Возможности exteraGram 13.2")) {
-                navRow(title: "ИИ-чат и инструменты без Premium", subtitle: "\(store.preferences.aiProvider.title) · \(store.preferences.aiModel)", icon: "sparkles", color: .purple) {
+            Section(header: Text("Настройки exteraGram")) {
+                navRow(title: "Основные", subtitle: "Перевод Yandex/Google, секунды, Zalgo, ускорение, архив, AdBlock", icon: "gearshape.fill", color: .gray) {
+                    sgNav?.push(title: "Основные") { ExteraGeneralSettingsView() }
+                }
+                navRow(title: "Внешний вид", subtitle: "Аватарки, заголовок, папки, счётчики, вкладки, Pill Stack", icon: "paintbrush.fill", color: .blue) {
+                    sgNav?.push(title: "Внешний вид") { ExteraAppearanceSettingsView() }
+                }
+                navRow(title: "Чаты", subtitle: "Стикеры, хвостики, ✎ изм., пересылки, ответы, реакции, HD, видео", icon: "bubble.left.and.bubble.right.fill", color: .green) {
+                    sgNav?.push(title: "Чаты") { ExteraChatsSettingsView() }
+                }
+            }
+
+            Section(header: Text("Инструменты exteraGram 13.2")) {
+                if let context {
+                    navRow(title: "Лента постов каналов", subtitle: "Единая хронологическая лента из всех каналов аккаунта", icon: "newspaper.fill", color: .indigo) {
+                        sgNav?.push(title: "Лента каналов") { ExteraChannelFeedView(context: context) }
+                    }
+                }
+                navRow(title: "ИИ-чат и роли без Premium", subtitle: "\(store.preferences.aiProvider.title) · \(store.preferences.aiModel)", icon: "sparkles", color: .purple) {
                     sgNav?.push(title: "ИИ exteraGram") { ExteraAIChatView(initialPrompt: nil) }
                 }
-                navRow(title: "Pill Stack и свои API-пилюли", subtitle: "Погода, USD/TON и любые JSON API", icon: "capsule.fill", color: .blue) {
+                navRow(title: "Результаты вычислений", subtitle: "Калькулятор =, степени 2³, валюты TON/USD, часовые пояса", icon: "function", color: .teal) {
+                    sgNav?.push(title: "Инлайн-вычисления") { ExteraInlineResultsSettingsView() }
+                }
+                navRow(title: "Pill Stack · свои API-пилюли", subtitle: "Погода, курсы и любые JSON API", icon: "capsule.fill", color: .cyan) {
                     sgNav?.push(title: "Pill Stack") { ExteraPillStackEditorView() }
                 }
                 navRow(title: "Плагины JS и анализатор", subtitle: "Активно: \(pluginEngine.plugins.filter { $0.isInstalled && $0.isEnabled }.count) · JavaScriptCore", icon: "puzzlepiece.extension.fill", color: .orange) {
                     sgNav?.push(title: "Плагины JS") { ExteraPluginsManagerView() }
                 }
-                navRow(title: "Инлайн-вычисления и инструменты", subtitle: "2³, валюты TON/GRAM, HEX, IP, рефералки", icon: "function", color: .teal) {
-                    sgNav?.push(title: "Инструменты") { ExteraFeaturesTogglesView() }
-                }
             }
 
-            // 3. Self-Hosted Linux SSH Push Relay
             Section(header: Text("Уведомления на iPhone")) {
-                navRow(title: "Свой Linux-сервер (SSH Push Relay)", subtitle: "Bark AES-256 · exteragram:// · без оф. Telegram", icon: "antenna.radiowaves.left.and.right", color: .green) {
+                navRow(title: "Свой Linux-сервер (SSH Push Relay)", subtitle: "Bark AES-256 · exteragram:// · без оф. Telegram", icon: "antenna.radiowaves.left.and.right", color: .mint) {
                     sgNav?.push(title: "Сервер уведомлений") { ExteraPushRelaySetupView() }
                 }
             }
 
-            // 4. Config Backup / Restore
             Section(header: Text("Резервная копия настроек")) {
                 Button("Экспорт настроек exteraGram в буфер (JSON)") {
                     if let json = store.exportJSON() {
@@ -164,7 +433,7 @@ struct ExteraHubRootView: View {
                 }
                 Button("Импорт настроек из буфера") {
                     if let text = UIPasteboard.general.string, store.importJSON(text) {
-                        statusMessage = "Настройки восстановлены"
+                        statusMessage = "Настройки восстановлены и применены"
                     } else {
                         statusMessage = "В буфере нет корректного JSON"
                     }
@@ -178,9 +447,9 @@ struct ExteraHubRootView: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("exteraGram для iOS (база Telegram 13.2.1)")
+                    Text("exteraGram iOS (Telegram 13.2.1 · 13.2.2 features)")
                         .font(.footnote.weight(.semibold))
-                    Text("Вдохновлён exteraSquad/exteraGram (GPL-3.0). Без AyuGram, без телеметрии и без платных подписок.")
+                    Text("Нативный движок Telegram без AyuGram, без телеметрии и без платных подписок.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -191,10 +460,18 @@ struct ExteraHubRootView: View {
             Task { await pillEngine.refreshAll(prefs: store.preferences) }
             if let section = initialSection {
                 switch section {
+                case "general": sgNav?.push(title: "Основные") { ExteraGeneralSettingsView() }
+                case "appearance", "avatarCorners": sgNav?.push(title: "Внешний вид") { ExteraAppearanceSettingsView() }
+                case "chats": sgNav?.push(title: "Чаты") { ExteraChatsSettingsView() }
+                case "feed":
+                    if let context {
+                        sgNav?.push(title: "Лента каналов") { ExteraChannelFeedView(context: context) }
+                    }
                 case "ai": sgNav?.push(title: "ИИ exteraGram") { ExteraAIChatView(initialPrompt: nil) }
                 case "plugins": sgNav?.push(title: "Плагины JS") { ExteraPluginsManagerView() }
                 case "pills": sgNav?.push(title: "Pill Stack") { ExteraPillStackEditorView() }
                 case "relay": sgNav?.push(title: "Сервер уведомлений") { ExteraPushRelaySetupView() }
+                case "inlineMathResult", "inlineTimeZones": sgNav?.push(title: "Инлайн-вычисления") { ExteraInlineResultsSettingsView() }
                 default: break
                 }
             }
@@ -231,9 +508,487 @@ struct ExteraHubRootView: View {
     }
 }
 
-// MARK: - Inline Features & Toggles
+// MARK: - Screen 1: Основные (General)
 
-struct ExteraFeaturesTogglesView: View {
+struct ExteraGeneralSettingsView: View {
+    @ObservedObject private var store = ExteraConfigStore.shared
+    @ObservedObject private var sg = ExteraSGBridge.shared
+
+    var body: some View {
+        Form {
+            Section(header: Text("Перевод сообщений (без Premium)")) {
+                Picker("Сервис перевода", selection: $sg.translationBackend) {
+                    Text("Yandex").tag(SGSimpleSettings.TranslationBackend.yandex)
+                    Text("Google (GTranslate)").tag(SGSimpleSettings.TranslationBackend.gtranslate)
+                    Text("Apple Система").tag(SGSimpleSettings.TranslationBackend.system)
+                    Text("Telegram").tag(SGSimpleSettings.TranslationBackend.default)
+                }
+                Toggle("Кнопка быстрого перевода в чате", isOn: $sg.quickTranslateButton)
+                Toggle("Расшифровка ГС через Apple Speech", isOn: $sg.transcriptionApple)
+            }
+
+            Section(header: Text("Основные")) {
+                Toggle("Отключить округление чисел (1.23K → 1 234)", isOn: $store.preferences.disableNumberRounding)
+                Toggle("Форматировать время с секундами (12:34:56)", isOn: $sg.secondsInMessages)
+                Toggle("Вибрация в приложении", isOn: $store.preferences.inAppVibration)
+                Toggle("Фильтр «Zalgo» в сообщениях", isOn: $store.preferences.filterZalgoEnabled)
+                Toggle("AdBlock во встроенном браузере", isOn: $store.preferences.enableAdBlock)
+            }
+
+            Section(header: Text("Ускорение загрузки")) {
+                Picker("Ускорение скачивания", selection: $sg.downloadSpeedBoost) {
+                    Text("Откл.").tag(SGSimpleSettings.DownloadSpeedBoostValues.none)
+                    Text("Быстро").tag(SGSimpleSettings.DownloadSpeedBoostValues.medium)
+                    Text("Ультра").tag(SGSimpleSettings.DownloadSpeedBoostValues.maximum)
+                }
+                .pickerStyle(.segmented)
+                Toggle("Ускорение отправки", isOn: $sg.uploadSpeedBoost)
+            }
+
+            Section(header: Text("Профиль")) {
+                Toggle("Относительное время онлайна (5 мин назад)", isOn: $store.preferences.relativeLastSeen)
+                Toggle("Скрыть номер телефона", isOn: $sg.hidePhoneInSettings)
+                Toggle("Показывать ID профиля", isOn: $sg.showProfileId)
+                Toggle("Показывать DC", isOn: $sg.showDC)
+                Toggle("Дата регистрации аккаунта", isOn: $sg.showRegDate)
+                Toggle("Дата создания чата", isOn: $sg.showCreationDate)
+                Toggle("Подтверждение звонков", isOn: $sg.confirmCalls)
+            }
+
+            Section(header: Text("Архив чатов")) {
+                Toggle("Скрыть архив из списка чатов", isOn: $store.preferences.hideArchiveFolder)
+                Toggle("Отключить жест «Вернуть» (свайп из архива)", isOn: $store.preferences.disableUnarchiveSwipe)
+            }
+        }
+    }
+}
+
+// MARK: - Screen 2: Внешний вид (Appearance)
+
+struct ExteraAppearanceSettingsView: View {
+    @ObservedObject private var store = ExteraConfigStore.shared
+    @ObservedObject private var sg = ExteraSGBridge.shared
+    @Environment(\.sgNavigation) private var sgNav
+
+    var body: some View {
+        Form {
+            Section(header: Text("Закругление аватарок")) {
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: CGFloat(store.preferences.avatarCorners), style: .continuous)
+                        .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 56, height: 56)
+                        .overlay(
+                            Text("EX")
+                                .font(.headline.weight(.bold))
+                                .foregroundColor(.white)
+                        )
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Квадрат").font(.caption).foregroundColor(.secondary)
+                            Spacer()
+                            Text(store.preferences.avatarCorners >= 27.5 ? "Круг" : "\(Int(store.preferences.avatarCorners)) pt")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.blue)
+                        }
+                        Slider(value: $store.preferences.avatarCorners, in: 0...28, step: 1)
+                    }
+                }
+                .padding(.vertical, 4)
+                Toggle("Единое закругление (форумы как чаты)", isOn: $store.preferences.singleCornerRadius)
+            }
+
+            Section(header: Text("Список чатов")) {
+                Toggle("Принудительный снег", isOn: $sg.forceSnow)
+                Toggle("Скрыть истории", isOn: $sg.hideStories)
+                Toggle("Предупреждать перед открытием историй", isOn: $sg.warnOnStoriesOpen)
+                Toggle("Отключить свайп для записи истории", isOn: $sg.disableSwipeToRecordStory)
+                Toggle("Скрыть плавающую кнопку создания чата", isOn: $store.preferences.hideFloatingButton)
+                Picker("Текст в заголовке", selection: $store.preferences.titleTextMode) {
+                    Text("Чаты").tag(0)
+                    Text("exteraGram").tag(1)
+                    Text("Имя пользователя").tag(2)
+                    Text("Имя").tag(3)
+                }
+                Toggle("Компактный список чатов", isOn: $sg.compactChatList)
+            }
+
+            Section(header: Text("Папки с чатами")) {
+                Picker("Счётчик уведомлений", selection: $store.preferences.tabCounterMode) {
+                    Text("Все").tag(0)
+                    Text("Незаглушённые").tag(1)
+                    Text("Откл.").tag(2)
+                }
+                Toggle("Скрыть вкладку «Все чаты»", isOn: $sg.allChatsHidden)
+                Toggle("Компактные названия папок", isOn: $sg.compactFolderNames)
+                Toggle("Запоминать последнюю папку", isOn: $sg.rememberLastFolder)
+            }
+
+            Section(header: Text("Навигация и вкладки")) {
+                Toggle("Скрыть нижнюю панель вкладок", isOn: $sg.hideTabBar)
+                Toggle("Подписи вкладок", isOn: $sg.showTabNames)
+                Toggle("Кнопка поиска в панели", isOn: $sg.tabBarSearchEnabled)
+                Toggle("Широкая панель вкладок", isOn: $sg.wideTabBar)
+                Button("Pill Stack · виджеты и курсы") {
+                    sgNav?.push(title: "Pill Stack") { ExteraPillStackEditorView() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Screen 3: Чаты (Chats)
+
+struct ExteraChatsSettingsView: View {
+    @ObservedObject private var store = ExteraConfigStore.shared
+    @ObservedObject private var sg = ExteraSGBridge.shared
+    @Environment(\.sgNavigation) private var sgNav
+
+    var body: some View {
+        Form {
+            Section(header: Text("Стикеры и ответы")) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Размер стикеров")
+                        Spacer()
+                        Text("\(Int(sg.stickerSize))%").foregroundColor(.secondary)
+                    }
+                    Slider(value: $sg.stickerSize, in: 30...100, step: 5)
+                }
+                Toggle("Показывать время на стикерах", isOn: $sg.stickerTimestamp)
+                Picker("Форма стикеров", selection: $store.preferences.stickerShape) {
+                    Text("Прямоугольная").tag(0)
+                    Text("Закруглённая").tag(1)
+                    Text("Сообщение").tag(2)
+                }
+                .pickerStyle(.segmented)
+                Toggle("Цвета ответов", isOn: $store.preferences.replyColors)
+                Toggle("Эмодзи-паттерн ответов", isOn: $store.preferences.replyEmoji)
+                Toggle("Фон блока ответов", isOn: $store.preferences.replyBackground)
+            }
+
+            Section(header: Text("Скрыть реакции (раздельно)")) {
+                Toggle("В личных чатах", isOn: $store.preferences.hideReactionsPrivate)
+                Toggle("В группах", isOn: $store.preferences.hideReactionsGroups)
+                Toggle("В каналах", isOn: $store.preferences.hideReactionsChannels)
+            }
+
+            Section(header: Text("Чаты")) {
+                Toggle("Скрыть нижнюю кнопку в каналах", isOn: $sg.hideChannelBottomButton)
+                Toggle("Широкие посты в каналах", isOn: $sg.wideChannelPosts)
+                Toggle("ИИ-функции Telegram (кнопка пересказа)", isOn: $store.preferences.telegramAiEnabled)
+                Toggle("Двойной тап по своему → Изменить", isOn: $sg.doubleTapOutgoingEdit)
+                Toggle("Отключить переход к след. каналу", isOn: $sg.disableScrollToNextChannel)
+                Toggle("Отключить переход к след. топику", isOn: $sg.disableScrollToNextTopic)
+                Toggle("Скрыть приветственный стикер", isOn: $store.preferences.disableGreetingSticker)
+                Toggle("Скрывать клавиатуру при прокрутке", isOn: $store.preferences.hideKeyboardOnScroll)
+                Toggle("Запятая после упоминания", isOn: $store.preferences.addCommaAfterMention)
+                Toggle("Панель инструментов и инлайн-вычислений", isOn: $sg.inputToolbar)
+                Toggle("Скрыть кнопку «Отправить от имени»", isOn: $sg.disableSendAsButton)
+                Toggle("Скрыть кнопку записи ГС/кружка", isOn: $sg.hideRecordingButton)
+                Toggle("Убрать эффект распыления при удалении", isOn: $sg.disableSnapDeletionEffect)
+                Toggle("Отправлять клавишей Return", isOn: $sg.sendWithReturnKey)
+                Toggle("Открывать сразу вкладку эмодзи", isOn: $sg.forceEmojiTab)
+                Toggle("Стандартные эмодзи первыми", isOn: $sg.defaultEmojisFirst)
+            }
+
+            Section(header: Text("Сообщения")) {
+                Toggle("Убрать хвостик у сообщений", isOn: $store.preferences.removeMessageTail)
+                Toggle("Заменить «изменено» иконкой ✎", isOn: $store.preferences.replaceEditedWithIcon)
+                Toggle("Показывать число пересылок (↪)", isOn: $store.preferences.showForwardsCount)
+                Toggle("Скрыть боковую кнопку «Поделиться»", isOn: $store.preferences.hideShareButton)
+            }
+
+            Section(header: Text("Меню сообщения exteraGram")) {
+                Toggle("Копировать фото", isOn: $store.preferences.showCopyPhotoAction)
+                Toggle("Снимок сообщения (Message Shot)", isOn: $store.preferences.showMessageShotAction)
+                Toggle("ИИ · Пересказать / Ответить", isOn: $store.preferences.showAIAction)
+                Toggle("Повторить", isOn: $store.preferences.showRepeatAction)
+                Toggle("Детали сообщения (ID / DC / ссылка)", isOn: $store.preferences.showDetailsAction)
+                Toggle("Экспорт чата (HTML / JSON)", isOn: $store.preferences.showExportChatAction)
+                Toggle("Текст песни (LRCLIB)", isOn: $store.preferences.showLyricsAction)
+                Toggle("Превью HEX-цветов", isOn: $store.preferences.hexColorPreviewEnabled)
+                Toggle("Карточка IP-адресов", isOn: $store.preferences.ipInspectorEnabled)
+                Toggle("Снятие рефералок ботов", isOn: $store.preferences.botReferralGuardEnabled)
+            }
+
+            Section(header: Text("Фото, кружки и видео")) {
+                Toggle("Всегда отправлять фото в HD (2560px)", isOn: $sg.sendLargePhotos)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Качество фото")
+                        Spacer()
+                        Text("\(Int(sg.outgoingPhotoQuality))%").foregroundColor(.secondary)
+                    }
+                    Slider(value: $sg.outgoingPhotoQuality, in: 40...100, step: 5)
+                }
+                Toggle("Скрывать плитку камеры в галерее", isOn: $sg.disableGalleryCamera)
+                Toggle("Начинать кружки с задней камеры", isOn: $sg.startTelescopeWithRearCam)
+                Picker("Перемотка двойным тапом", selection: $store.preferences.doubleTapSeekSec) {
+                    Text("5 сек").tag(5.0)
+                    Text("10 сек").tag(10.0)
+                    Text("15 сек").tag(15.0)
+                    Text("30 сек").tag(30.0)
+                }
+                Toggle("Картинка в картинке по свайпу", isOn: $sg.swipeToPiP)
+                Toggle("Кнопки управления видео в футере", isOn: $sg.videoControlsInFooter)
+                Toggle("Объединённый просмотрщик медиа", isOn: $sg.combinedMediaViewer)
+            }
+
+            Section {
+                Button("Результаты вычислений и конвертер") {
+                    sgNav?.push(title: "Инлайн-вычисления") { ExteraInlineResultsSettingsView() }
+                }
+                Button("ИИ-чат и провайдеры") {
+                    sgNav?.push(title: "ИИ exteraGram") { ExteraAIChatView(initialPrompt: nil) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Live Channel Feed (exteraGram Feed from Postbox)
+
+struct ExteraChannelFeedView: View {
+    let context: AccountContext
+    @Environment(\.sgNavigation) private var sgNav
+    @State private var posts: [ExteraFeedPost] = []
+    @State private var isLoading = true
+    @State private var filterQuery = ""
+
+    private var filteredPosts: [ExteraFeedPost] {
+        let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return posts }
+        return posts.filter {
+            $0.channelTitle.lowercased().contains(q) || $0.text.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Поиск по ленте каналов…", text: $filterQuery)
+                Button {
+                    reload()
+                } label: {
+                    HStack {
+                        Image(systemName: "arrow.clockwise")
+                        Text(isLoading ? "Загрузка постов…" : "Обновить ленту (\(posts.count))")
+                    }
+                }
+            }
+
+            if !isLoading && filteredPosts.isEmpty {
+                Section {
+                    Text("Нет загруженных постов каналов. Откройте пару каналов или обновите ленту.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+            } else {
+                ForEach(filteredPosts) { post in
+                    Button {
+                        openPost(post)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(post.channelTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.blue)
+                                Spacer()
+                                Text(formatTime(post.timestamp))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundColor(.secondary)
+                            }
+                            Text(post.text)
+                                .font(.body)
+                                .foregroundColor(.primary)
+                                .lineLimit(6)
+                            HStack(spacing: 12) {
+                                if post.hasMedia {
+                                    Label("Медиа", systemImage: "photo")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                                if let views = post.viewCount {
+                                    Label(ExteraTextTools.formatCount(views, disableRounding: ExteraConfigStore.shared.preferences.disableNumberRounding), systemImage: "eye")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                                if let fwds = post.forwardCount, fwds > 0 {
+                                    Label("\(fwds)", systemImage: "arrowshape.turn.up.right")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .onAppear { reload() }
+    }
+
+    private func reload() {
+        isLoading = true
+        let _ = (ExteraChannelFeedLoader.loadFeed(context: context)
+        |> deliverOnMainQueue).start(next: { loaded in
+            posts = loaded
+            isLoading = false
+        })
+    }
+
+    private func openPost(_ post: ExteraFeedPost) {
+        let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: post.peerId))
+        |> deliverOnMainQueue).start(next: { peer in
+            guard let peer,
+                  let nav = sgNav?.controller?.navigationController as? NavigationController else {
+                return
+            }
+            context.sharedContext.navigateToChatController(
+                NavigateToChatControllerParams(
+                    navigationController: nav,
+                    context: context,
+                    chatLocation: .peer(peer),
+                    subject: .message(
+                        id: .id(post.messageId),
+                        highlight: ChatControllerSubject.MessageHighlight(quote: nil),
+                        timecode: nil,
+                        setupReply: false
+                    ),
+                    useExisting: true
+                )
+            )
+        })
+    }
+
+    private func formatTime(_ ts: Int32) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "ru_RU")
+        df.dateFormat = "d MMM, HH:mm"
+        return df.string(from: Date(timeIntervalSince1970: TimeInterval(ts)))
+    }
+}
+
+// MARK: - Message Details & LRCLIB Lyrics Views
+
+struct ExteraMessageDetailsView: View {
+    let payload: ExteraMessageDetailsPayload
+    @State private var copied: String?
+
+    var body: some View {
+        List {
+            Section(header: Text("Идентификаторы")) {
+                detailRow("Message ID", "\(payload.messageId)")
+                detailRow("Chat ID (Telegram)", "\(payload.peerIdRaw)")
+                detailRow("Chat ID (Bot API)", payload.botApiPeerId)
+                if let authorId = payload.authorId {
+                    detailRow("Author ID", "\(authorId)")
+                }
+                detailRow("Автор", payload.authorName)
+                detailRow("Дата и секунды", payload.dateText)
+                if let views = payload.views {
+                    detailRow("Просмотры", ExteraTextTools.formatCount(views, disableRounding: true))
+                }
+                if let fwds = payload.forwards {
+                    detailRow("Пересылки", ExteraTextTools.formatCount(fwds, disableRounding: true))
+                }
+            }
+
+            if payload.mediaSummary != nil || payload.platformHint != nil {
+                Section(header: Text("Медиа и источник")) {
+                    if let media = payload.mediaSummary {
+                        detailRow("Вложение", media)
+                    }
+                    if let platform = payload.platformHint {
+                        detailRow("Отправлено с", platform)
+                    }
+                }
+            }
+
+            if let link = payload.privateLink {
+                Section(header: Text("Ссылка на сообщение")) {
+                    Text(link)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                    Button(copied == link ? "Скопировано" : "Скопировать ссылку") {
+                        UIPasteboard.general.string = link
+                        copied = link
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        Button {
+            UIPasteboard.general.string = value
+            copied = value
+        } label: {
+            HStack {
+                Text(title).foregroundColor(.secondary)
+                Spacer()
+                Text(value)
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+    }
+}
+
+struct ExteraLyricsView: View {
+    let artist: String
+    let title: String
+    @State private var result: ExteraLyricsResult?
+    @State private var loading = true
+    @State private var showSynced = true
+
+    var body: some View {
+        List {
+            Section(header: Text("\(artist.isEmpty ? "Исполнитель" : artist) — \(title)")) {
+                if loading {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Поиск текста в LRCLIB…").foregroundColor(.secondary)
+                    }
+                } else if let result {
+                    if result.syncedLyrics != nil && result.plainLyrics != nil {
+                        Picker("Формат", selection: $showSynced) {
+                            Text("Построчно (LRC)").tag(true)
+                            Text("Обычный текст").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    let bodyText = (showSynced ? result.syncedLyrics : result.plainLyrics)
+                        ?? result.plainLyrics
+                        ?? result.syncedLyrics
+                        ?? "Текст пуст"
+                    Text(bodyText)
+                        .font(.body)
+                        .textSelection(.enabled)
+                    Button("Скопировать текст") {
+                        UIPasteboard.general.string = bodyText
+                    }
+                } else {
+                    Text("Текст для этого трека не найден в LRCLIB.")
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .onAppear {
+            Task {
+                result = await ExteraLyricsEngine.fetch(artist: artist, title: title)
+                loading = false
+            }
+        }
+    }
+}
+
+// MARK: - Inline Results Settings & Live Playground
+
+struct ExteraInlineResultsSettingsView: View {
     @ObservedObject private var store = ExteraConfigStore.shared
     @State private var playgroundInput = "(1450 * 2 + 100) / 4="
     private let inlineEngine = ExteraInlineEngine()
@@ -254,21 +1009,6 @@ struct ExteraFeaturesTogglesView: View {
                         Text(res.subtitle).font(.caption).foregroundColor(.secondary)
                     }
                 }
-            }
-
-            Section(header: Text("Чаты и утилиты")) {
-                Toggle("Превью HEX-цветов (#E83030)", isOn: $store.preferences.hexColorPreviewEnabled)
-                Toggle("Фильтр Zalgo-символов", isOn: $store.preferences.filterZalgoEnabled)
-                Toggle("Не округлять числа (12 483)", isOn: $store.preferences.disableNumberRounding)
-                Toggle("Предпросмотр и снятие рефералок ботов", isOn: $store.preferences.botReferralGuardEnabled)
-                Toggle("Карточка IP-адресов в чате", isOn: $store.preferences.ipInspectorEnabled)
-                Toggle("Определение платформы («Отправлено с …»)", isOn: $store.preferences.platformFingerprintEnabled)
-            }
-
-            Section(header: Text("Контекстное меню exteraGram")) {
-                Toggle("Кнопка «Повторить»", isOn: $store.preferences.showRepeatAction)
-                Toggle("Кнопка «Снимок сообщения»", isOn: $store.preferences.showMessageShotAction)
-                Toggle("Кнопка «ИИ · Пересказать / Ответить»", isOn: $store.preferences.showAIAction)
             }
         }
     }

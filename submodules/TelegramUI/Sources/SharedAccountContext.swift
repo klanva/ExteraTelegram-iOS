@@ -5448,9 +5448,9 @@ extension SharedAccountContextImpl {
     }
     
     public func makeSGProController(context: AccountContext) -> ViewController {
-        let _ = context
         let presentationData = self.currentPresentationData.with { $0 }
         return makeExteraHubController(
+            context: context,
             presentationData: presentationData,
             presentationDataSignal: self.presentationData
         )

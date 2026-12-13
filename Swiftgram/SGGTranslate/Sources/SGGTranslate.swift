@@ -101,6 +101,52 @@ private func sgGTranslateUserAgent() -> String {
     return userAgents.randomElement() ?? userAgents[0]
 }
 
+public func yandexTranslate(_ text: String, _ toLang: String) -> Signal<String, TranslateFetchError> {
+    let normalizedLang = toLang.split(separator: "-").first.map(String.init) ?? toLang
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+        return .single(text)
+    }
+    return Signal { subscriber in
+        var components = URLComponents(string: "https://translate.yandex.net/api/v1/tr.json/translate")
+        components?.queryItems = [
+            URLQueryItem(name: "srv", value: "android"),
+            URLQueryItem(name: "lang", value: normalizedLang),
+            URLQueryItem(name: "text", value: text),
+        ]
+        guard let url = components?.url else {
+            subscriber.putError(.network)
+            return EmptyDisposable
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 12.0
+        request.setValue(sgGTranslateUserAgent(), forHTTPHeaderField: "User-Agent")
+        let task = URLSession.shared.dataTask(with: request) { data, response, _ in
+            guard let data,
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let lines = json["text"] as? [String],
+                  !lines.isEmpty else {
+                subscriber.putError(.network)
+                return
+            }
+            let joined = lines.joined(separator: "\n")
+            if joined.isEmpty {
+                subscriber.putError(.network)
+            } else {
+                subscriber.putNext(joined)
+                subscriber.putCompletion()
+            }
+        }
+        task.resume()
+        return ActionDisposable {
+            task.cancel()
+        }
+    }
+}
+
 public func gtranslate(_ text: String, _ toLang: String) -> Signal<String, TranslateFetchError> {
     let lines: [String] = text.components(separatedBy: "\n")
 

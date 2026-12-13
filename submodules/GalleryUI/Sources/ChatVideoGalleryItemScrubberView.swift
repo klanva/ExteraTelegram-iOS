@@ -128,13 +128,15 @@ final class ChatVideoGalleryItemScrubberView: UIView {
     
     override func accessibilityIncrement() {
         if let status = self.playbackStatus {
-            self.seek(min(status.duration, status.timestamp + 15.0))
+            let step = UserDefaults.standard.object(forKey: "extera_doubleTapSeekSec") as? Double ?? 10.0
+            self.seek(min(status.duration, status.timestamp + step))
         }
     }
     
     override func accessibilityDecrement() {
         if let status = self.playbackStatus {
-            self.seek(max(0.0, status.timestamp - 15.0))
+            let step = UserDefaults.standard.object(forKey: "extera_doubleTapSeekSec") as? Double ?? 10.0
+            self.seek(max(0.0, status.timestamp - step))
         }
     }
     

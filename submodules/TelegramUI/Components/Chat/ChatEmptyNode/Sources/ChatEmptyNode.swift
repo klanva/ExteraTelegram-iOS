@@ -155,6 +155,15 @@ public final class ChatEmptyNodeGreetingChatContent: ASDisplayNode, ChatEmptyNod
     }
     
     public func updateLayout(interfaceState: ChatPresentationInterfaceState, subject: ChatEmptyNode.Subject, size: CGSize, leftInset: CGFloat, rightInset: CGFloat, transition: ContainedViewLayoutTransition) -> CGSize {
+        if UserDefaults.standard.bool(forKey: "extera_disableGreetingSticker") {
+            self.stickerNode.isHidden = true
+            self.titleNode.isHidden = true
+            self.textNode.isHidden = true
+            return .zero
+        }
+        self.stickerNode.isHidden = false
+        self.titleNode.isHidden = false
+        self.textNode.isHidden = false
         let isFirstTime = self.currentTheme == nil
         
         if self.currentTheme !== interfaceState.theme || self.currentStrings !== interfaceState.strings {

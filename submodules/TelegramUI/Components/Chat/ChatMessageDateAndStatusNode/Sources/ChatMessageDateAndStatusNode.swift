@@ -611,7 +611,11 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             if arguments.edited {
                 if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
                 } else {
-                    updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                    if UserDefaults.standard.object(forKey: "extera_replaceEditedWithIcon") as? Bool ?? true {
+                        updatedDateText = "✎ \(updatedDateText)"
+                    } else {
+                        updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                    }
                 }
             }
             if let impressionCount = arguments.impressionCount {
@@ -1582,7 +1586,20 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
 }
 
 public func shouldDisplayInlineDateReactions(message: EngineMessage, isPremium: Bool, forceInline: Bool) -> Bool {
-    // MARK: Swiftgram
-    // With 10.13 it now hides reactions in favor of message effect badge
-    return SGSimpleSettings.shared.hideReactions
+    // MARK: exteraGram + Swiftgram per-chat reaction visibility
+    if SGSimpleSettings.shared.hideReactions {
+        return true
+    }
+    let peerId = message.id.peerId
+    if peerId.namespace == Namespaces.Peer.CloudUser {
+        return UserDefaults.standard.bool(forKey: "extera_hideReactionsPrivate")
+    } else if peerId.namespace == Namespaces.Peer.CloudGroup {
+        return UserDefaults.standard.bool(forKey: "extera_hideReactionsGroups")
+    } else if peerId.namespace == Namespaces.Peer.CloudChannel {
+        if let channel = message.peers[peerId] as? TelegramChannel, case .broadcast = channel.info {
+            return UserDefaults.standard.bool(forKey: "extera_hideReactionsChannels")
+        }
+        return UserDefaults.standard.bool(forKey: "extera_hideReactionsGroups")
+    }
+    return false
 }

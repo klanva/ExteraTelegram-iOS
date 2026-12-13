@@ -2834,6 +2834,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         let presentationData = sharedContext.currentPresentationData.with { $0 }
                         context.rootController.pushViewController(
                             makeExteraHubController(
+                                context: context.context,
                                 presentationData: presentationData,
                                 presentationDataSignal: sharedContext.presentationData,
                                 initialSection: section
@@ -2843,9 +2844,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         let presentationData = sharedContext.currentPresentationData.with { $0 }
                         context.rootController.pushViewController(
                             makeExteraHubController(
+                                context: context.context,
                                 presentationData: presentationData,
                                 presentationDataSignal: sharedContext.presentationData,
-                                initialSection: key.isEmpty ? "settings" : key
+                                initialSection: key.isEmpty ? "general" : key
                             )
                         )
                     }

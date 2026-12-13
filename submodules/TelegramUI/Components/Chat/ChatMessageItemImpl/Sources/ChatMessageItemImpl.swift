@@ -409,11 +409,15 @@ public final class ChatMessageItemImpl: ChatMessageItem, CustomStringConvertible
             if let node = node as? ChatMessageBubbleItemNode {
                 node.needsQuickTranslateButton = needsQuickTranslateButton
             }
+            let exteraStickerShape = UserDefaults.standard.object(forKey: "extera_stickerShape") as? Int ?? 1
+            let exteraStickerRadius: CGFloat = exteraStickerShape == 0 ? 0.0 : (exteraStickerShape == 2 ? 20.0 : 12.0)
             if let node = node as? ChatMessageStickerItemNode {
                 node.sizeCoefficient = Float(SGSimpleSettings.shared.stickerSize) / 100.0
                 if !SGSimpleSettings.shared.stickerTimestamp {
                     node.dateAndStatusNode.isHidden = true
                 }
+                node.imageNode.clipsToBounds = exteraStickerRadius > 0.0
+                node.imageNode.cornerRadius = exteraStickerRadius
             } else if let node = node as? ChatMessageAnimatedStickerItemNode {
                 node.sizeCoefficient = Float(SGSimpleSettings.shared.stickerSize) / 100.0
                 if !SGSimpleSettings.shared.stickerTimestamp {

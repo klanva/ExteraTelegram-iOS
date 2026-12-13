@@ -4544,15 +4544,16 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             forceBackgroundSide = true
         }
         let mergeType = ChatMessageBackgroundMergeType(top: updatedMergedTop == .fullyMerged, bottom: updatedMergedBottom == .fullyMerged, side: forceBackgroundSide)
+        let exteraRemoveTail = UserDefaults.standard.object(forKey: "extera_removeMessageTail") as? Bool ?? true
         let backgroundType: ChatMessageBackgroundType
         if hideBackground {
             backgroundType = .none
         } else if !incoming {
-            backgroundType = .outgoing(mergeType)
+            backgroundType = exteraRemoveTail ? .outgoing(.Extracted) : .outgoing(mergeType)
         } else {
             if case let .messageOptions(_, _, info) = item.associatedData.subject, case let .link(link) = info, link.isCentered {
                 backgroundType = .incoming(.Extracted)
-            } else if !item.presentationData.chatBubbleCorners.hasTails {
+            } else if exteraRemoveTail || !item.presentationData.chatBubbleCorners.hasTails {
                 backgroundType = .incoming(.Extracted)
             } else {
                 backgroundType = bubblelessCardTopInset != nil ? .incoming(.Extracted) : .incoming(mergeType)
@@ -6175,7 +6176,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             })
         }
 
-        if needsSummarizeButton {
+        if needsSummarizeButton && UserDefaults.standard.bool(forKey: "extera_telegramAiEnabled") {
             if strongSelf.summarizeButtonNode == nil {
                 let summarizeButtonNode = ChatMessageShareButton()
                 strongSelf.summarizeButtonNode = summarizeButtonNode
@@ -6189,7 +6190,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             summarizeButtonNode.removeFromSupernode()
         }
         
-        if needsShareButton {
+        if needsShareButton && !UserDefaults.standard.bool(forKey: "extera_hideShareButton") {
             if strongSelf.shareButtonNode == nil {
                 let shareButtonNode = ChatMessageShareButton()
                 strongSelf.shareButtonNode = shareButtonNode

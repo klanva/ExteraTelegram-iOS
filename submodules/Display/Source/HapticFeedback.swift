@@ -144,6 +144,9 @@ public final class HapticFeedback {
     
     @available(iOSApplicationExtension 10.0, iOS 10.0, *)
     private func withImpl(_ f: (HapticFeedbackImpl) -> Void) {
+        if UserDefaults.standard.object(forKey: "extera_inAppVibration") as? Bool == false {
+            return
+        }
         if self.impl == nil {
             self.impl = HapticFeedbackImpl()
         }

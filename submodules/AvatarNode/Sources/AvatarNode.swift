@@ -298,14 +298,24 @@ public func drawAvatarNodeContent(bounds: CGRect, parameters: Any?, isRasterizin
     if let parameters = parameters as? AvatarNodeParameters {
         colors = parameters.colors
         
+        let exteraCorners = CGFloat(UserDefaults.standard.object(forKey: "extera_avatarCorners") as? Double ?? 28.0)
+        let exteraSingleCorner = UserDefaults.standard.object(forKey: "extera_singleCornerRadius") as? Bool ?? true
         if case .round = parameters.clipStyle {
             context.beginPath()
-            context.addEllipse(in: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height:
-                bounds.size.height))
+            if exteraCorners >= 27.5 {
+                context.addEllipse(in: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height:
+                    bounds.size.height))
+            } else {
+                let radius = max(0.0, min(bounds.size.width * 0.5, bounds.size.width * (exteraCorners / 56.0)))
+                context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height), cornerRadius: radius).cgPath)
+            }
             context.clip()
         } else if case .roundedRect = parameters.clipStyle {
             context.beginPath()
-            context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height), cornerRadius: floor(bounds.size.width * 0.25)).cgPath)
+            let radius = exteraSingleCorner
+                ? max(0.0, min(bounds.size.width * 0.5, bounds.size.width * (exteraCorners / 56.0)))
+                : floor(bounds.size.width * 0.25)
+            context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height), cornerRadius: radius).cgPath)
             context.clip()
         } else if case .bubble = parameters.clipStyle {
             context.beginPath()
@@ -1014,16 +1024,20 @@ public final class AvatarNode: ASDisplayNode {
             let previousSize = self.params?.displayDimensions
             self.params = params
             
+            let exteraCorners = CGFloat(UserDefaults.standard.object(forKey: "extera_avatarCorners") as? Double ?? 28.0)
+            let exteraSingleCorner = UserDefaults.standard.object(forKey: "extera_singleCornerRadius") as? Bool ?? true
             switch clipStyle {
             case .none:
                 self.imageNode.clipsToBounds = false
                 self.imageNode.cornerRadius = 0.0
             case .round:
                 self.imageNode.clipsToBounds = true
-                self.imageNode.cornerRadius = displayDimensions.height * 0.5
+                self.imageNode.cornerRadius = max(0.0, min(displayDimensions.height * 0.5, displayDimensions.height * (exteraCorners / 56.0)))
             case .roundedRect:
                 self.imageNode.clipsToBounds = true
-                self.imageNode.cornerRadius = displayDimensions.height * 0.25
+                self.imageNode.cornerRadius = exteraSingleCorner
+                    ? max(0.0, min(displayDimensions.height * 0.5, displayDimensions.height * (exteraCorners / 56.0)))
+                    : displayDimensions.height * 0.25
             case .bubble:
                 break
             }
