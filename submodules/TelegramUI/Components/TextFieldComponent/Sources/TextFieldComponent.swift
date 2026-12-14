@@ -1,5 +1,6 @@
 // MARK: Swiftgram
 import SGInputToolbar
+import ExteraKit
 //
 
 import Foundation
@@ -1968,6 +1969,23 @@ extension TextFieldComponent.View {
             case .clearFormatting:
                 self.updateInputState { current in
                     return current.clearFormattingAttributes()
+                }
+            case .exteraInlineCalc:
+                self.updateInputState { current in
+                    let raw = current.inputText.string
+                    if let res = ExteraInlineEngine().evaluate(raw) {
+                        return TextFieldComponent.InputState(inputText: NSAttributedString(string: res.insertText))
+                    }
+                    return current
+                }
+            case .exteraRunPlugins:
+                self.updateInputState { current in
+                    let raw = current.inputText.string
+                    let transformed = ExteraJSPluginEngine.shared.transformOutgoingText(raw)
+                    if transformed != raw {
+                        return TextFieldComponent.InputState(inputText: NSAttributedString(string: transformed))
+                    }
+                    return current
                 }
         }
     }

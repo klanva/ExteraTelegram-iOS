@@ -46,7 +46,7 @@ public struct ChatToolbarView: View {
     private func performAction(_ action: SGInputToolbarAction) {
         let needsAutoSelection: Bool
         switch action {
-        case .newLine, .clearFormatting:
+        case .newLine, .clearFormatting, .exteraInlineCalc, .exteraRunPlugins:
             needsAutoSelection = false
         default:
             needsAutoSelection = !self.hasInputSelection()

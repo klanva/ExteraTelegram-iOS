@@ -1,6 +1,7 @@
 import SGInputToolbar // MARK: Swiftgram
 import SwiftUI
 import SGSimpleSettings
+import ExteraKit
 
 import Foundation
 import UIKit
@@ -2472,6 +2473,23 @@ extension AttachmentTextInputPanelNode {
                 case .clearFormatting:
                     strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
                         return (chatTextInputAddFormattingAttribute(forceRemoveAll: true, current, attribute: ChatTextInputAttributes.allAttributes[0], value: nil), inputMode)
+                    }
+                case .exteraInlineCalc:
+                    strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
+                        let raw = current.inputText.string
+                        if let res = ExteraInlineEngine().evaluate(raw) {
+                            return (ChatTextInputState(inputText: NSAttributedString(string: res.insertText)), inputMode)
+                        }
+                        return (current, inputMode)
+                    }
+                case .exteraRunPlugins:
+                    strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
+                        let raw = current.inputText.string
+                        let transformed = ExteraJSPluginEngine.shared.transformOutgoingText(raw)
+                        if transformed != raw {
+                            return (ChatTextInputState(inputText: NSAttributedString(string: transformed)), inputMode)
+                        }
+                        return (current, inputMode)
                     }
                 }
             }
