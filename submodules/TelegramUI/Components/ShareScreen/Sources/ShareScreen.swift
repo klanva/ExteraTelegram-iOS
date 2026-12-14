@@ -329,6 +329,7 @@ public final class ShareScreen: ViewControllerComponentContainer {
     private let animateOut = ActionSlot<Action<()>>()
     fileprivate var caption = NSAttributedString(string: "")
 
+    @_optimize(none)
     public init(context: AccountContext, subject: Subject, externalShare: Bool = true, presetText: String? = nil, shareStory: (() -> Void)? = nil, preferredAction: ShareControllerPreferredAction = .default, externalShareSubject: ShareControllerSubject? = nil, shareAsLink: Bool = false, forceTheme: PresentationTheme? = nil, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, externalConfiguration: ShareScreenExternalConfiguration? = nil, mediaParameters: ShareControllerSubject.MediaParameters? = nil, segmentedValues: [ShareScreenSegmentedValue]? = nil, collectibleItemInfo: TelegramCollectibleItemInfo? = nil, forcedActionTitle: String? = nil, showInChat: ((EngineRawMessage) -> Void)? = nil, immediatePeerId: EnginePeer.Id? = nil) {
         self.externalConfiguration = externalConfiguration
         self.context = context
@@ -361,13 +362,17 @@ public final class ShareScreen: ViewControllerComponentContainer {
         }
         self.caption = NSAttributedString(string: presetText ?? "")
         super.init(context: context, component: ShareScreenComponent(model: self.model, sender: self.sender, externalShare: externalShare, initialCaption: self.caption, hasStory: shareStory != nil, animateOut: self.animateOut), navigationBarAppearance: .none, statusBarStyle: .ignore, theme: forceTheme.map { .custom($0) } ?? .default, updatedPresentationData: updatedPresentationData)
+        self.finishInit(externalConfiguration: externalConfiguration, immediatePeerId: immediatePeerId)
+    }
+
+    private func finishInit(externalConfiguration: ShareScreenExternalConfiguration?, immediatePeerId: EnginePeer.Id?) {
         self.navigationPresentation = .flatModal
         self.configureSender()
         if let externalConfiguration {
-            self.accountInUse.set(externalConfiguration.environment.setAccountUserInterfaceInUse(id: context.account.id))
+            self.accountInUse.set(externalConfiguration.environment.setAccountUserInterfaceInUse(id: self.context.account.id))
         }
         if let peerId = externalConfiguration?.immediatePeerId ?? immediatePeerId {
-            self.peerDisposable.set((context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+            self.peerDisposable.set((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
             |> deliverOnMainQueue).start(next: { [weak self] peer in
                 guard let self, let peer else { return }
                 self.select(peer)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import plistlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -18,8 +19,11 @@ def inspect_and_repack(input_ipa: Path, output_ipa: Path) -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        with zipfile.ZipFile(input_ipa, "r") as zf:
-            zf.extractall(work)
+        if shutil.which("unzip"):
+            subprocess.run(["unzip", "-q", str(input_ipa), "-d", str(work)], check=True)
+        else:
+            with zipfile.ZipFile(input_ipa, "r") as zf:
+                zf.extractall(work)
 
         payload_dir = work / "Payload"
         app_dirs = list(payload_dir.glob("*.app"))
@@ -61,12 +65,22 @@ def inspect_and_repack(input_ipa: Path, output_ipa: Path) -> None:
                     found.unlink()
 
         output_ipa.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(output_ipa, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as out_zf:
-            for item in sorted(work.rglob("*")):
-                arcname = item.relative_to(work).as_posix()
-                if item.is_dir():
-                    continue
-                out_zf.write(item, arcname)
+        if output_ipa.exists():
+            output_ipa.unlink()
+        if shutil.which("zip"):
+            top_entries = sorted(p.name for p in work.iterdir())
+            subprocess.run(
+                ["zip", "-qyr", str(output_ipa.resolve()), *top_entries],
+                cwd=str(work),
+                check=True,
+            )
+        else:
+            with zipfile.ZipFile(output_ipa, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as out_zf:
+                for item in sorted(work.rglob("*")):
+                    arcname = item.relative_to(work).as_posix()
+                    if item.is_dir():
+                        continue
+                    out_zf.write(item, arcname)
 
     size_mb = output_ipa.stat().st_size / (1024 * 1024)
     print(f"[sideload] Wrote clean unsigned IPA: {output_ipa} ({size_mb:.1f} MiB)")

@@ -217,11 +217,12 @@ def cmd_build(args: argparse.Namespace) -> int:
 
         raw_ipa = artifacts_dir / "Swiftgram.ipa"
         if not raw_ipa.is_file():
-            fallback = REPO_ROOT / "bazel-bin" / "Telegram" / "Swiftgram.ipa"
-            if fallback.is_file():
-                shutil.copyfile(fallback, raw_ipa)
+            candidates = sorted(artifacts_dir.glob("*.ipa")) + sorted((REPO_ROOT / "bazel-bin" / "Telegram").glob("*.ipa"))
+            candidates = [c for c in candidates if c.name != "exteraGram-unsigned.ipa"]
+            if candidates:
+                raw_ipa = candidates[0]
             else:
-                raise FileNotFoundError(f"Built IPA not found at {raw_ipa} or {fallback}")
+                raise FileNotFoundError(f"Built IPA not found in {artifacts_dir} or bazel-bin/Telegram")
 
         out_ipa = artifacts_dir / "exteraGram-unsigned.ipa"
         run([
