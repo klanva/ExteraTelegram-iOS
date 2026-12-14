@@ -15,6 +15,7 @@ on:
         default: "macos-26"
         options:
           - "macos-26"
+          - "macos-26-intel"
           - "xcode-27"
       bundle_id:
         description: "iOS Bundle ID"
@@ -27,6 +28,8 @@ concurrency:
 
 jobs:
   exterakit-verify:
+    # Full builds run the same verification in ci/extera_ci.py before compilation.
+    if: github.event_name != 'workflow_dispatch' || !inputs.build_full_ipa
     name: Verify ExteraKit + Official Icons (macos-26)
     runs-on: macos-26
     timeout-minutes: 15
@@ -41,7 +44,6 @@ jobs:
 
   build-ipa:
     name: Build exteraGram-unsigned.ipa
-    needs: exterakit-verify
     if: github.event_name == 'workflow_dispatch' && inputs.build_full_ipa
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
@@ -51,6 +53,28 @@ jobs:
         with:
           submodules: 'recursive'
           fetch-depth: 1
+
+      - name: Select pinned Intel host tools
+        if: runner.arch == 'X64'
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          versions = Path("versions.json")
+          pins = json.loads(versions.read_text(encoding="utf-8"))
+          assert pins["bazel"] == "9.2.0:dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6"
+          pins["bazel"] = "9.2.0:14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf"
+
+          module = Path("MODULE.bazel")
+          contents = module.read_text(encoding="utf-8")
+          arm, intel = "wasi-sdk-33.0-arm64-macos", "wasi-sdk-33.0-x86_64-macos"
+          arm_sha = "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78"
+          intel_sha = "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3"
+          assert contents.count(arm) == 2 and contents.count(arm_sha) == 1
+          module.write_text(contents.replace(arm, intel).replace(arm_sha, intel_sha), encoding="utf-8")
+          versions.write_text(json.dumps(pins, indent=4) + "\n", encoding="utf-8")
+          PY
 
       - name: Select best installed Xcode
         run: |
