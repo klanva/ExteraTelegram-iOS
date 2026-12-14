@@ -1979,13 +1979,18 @@ extension TextFieldComponent.View {
                     return current
                 }
             case .exteraRunPlugins:
-                self.updateInputState { current in
-                    let raw = current.inputText.string
-                    let transformed = ExteraJSPluginEngine.shared.transformOutgoingText(raw)
-                    if transformed != raw {
+                let snapshot = self.inputState
+                let raw = snapshot.inputText.string
+                guard !raw.isEmpty, snapshot.inputText.isEqual(to: NSAttributedString(string: raw)) else { return }
+                Task { @MainActor [weak self] in
+                    let transformed = await ExteraJSPluginEngine.shared.transformOutgoingText(raw)
+                    guard let self, transformed != raw,
+                          transformed.count <= (self.component?.characterLimit ?? Int.max) else { return }
+                    self.updateInputState { current in
+                        guard current.inputText.isEqual(to: snapshot.inputText),
+                              current.selectionRange == snapshot.selectionRange else { return current }
                         return TextFieldComponent.InputState(inputText: NSAttributedString(string: transformed))
                     }
-                    return current
                 }
         }
     }

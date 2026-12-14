@@ -79,11 +79,11 @@ public struct ChatToolbarView: View {
                 }
                 .buttonStyle(ToolbarButtonStyle())
                 Button(action: { self.performAction(.exteraInlineCalc) }) {
-                    Image(systemName: "function")
+                    Image(systemName: "function").accessibilityLabel("Вычислить результат")
                 }
                 .buttonStyle(ToolbarButtonStyle())
                 Button(action: { self.performAction(.exteraRunPlugins) }) {
-                    Image(systemName: "bolt.fill")
+                    Image(systemName: "bolt.fill").accessibilityLabel("Применить плагины к черновику")
                 }
                 .buttonStyle(ToolbarButtonStyle())
                 Spacer()

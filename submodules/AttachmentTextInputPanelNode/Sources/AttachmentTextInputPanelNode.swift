@@ -2488,13 +2488,16 @@ extension AttachmentTextInputPanelNode {
                         return (current, inputMode)
                     }
                 case .exteraRunPlugins:
-                    strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
-                        let raw = current.inputText.string
-                        let transformed = ExteraJSPluginEngine.shared.transformOutgoingText(raw)
-                        if transformed != raw {
+                    let snapshot = strongSelf.inputTextState
+                    let raw = snapshot.inputText.string
+                    guard !raw.isEmpty, snapshot == ChatTextInputState(inputText: NSAttributedString(string: raw), selectionRange: snapshot.selectionRange) else { return }
+                    Task { @MainActor [weak strongSelf] in
+                        let transformed = await ExteraJSPluginEngine.shared.transformOutgoingText(raw)
+                        guard let strongSelf, transformed != raw, strongSelf.inputTextState == snapshot else { return }
+                        strongSelf.interfaceInteraction?.updateTextInputStateAndMode { current, inputMode in
+                            guard current == snapshot else { return (current, inputMode) }
                             return (ChatTextInputState(inputText: NSAttributedString(string: transformed)), inputMode)
                         }
-                        return (current, inputMode)
                     }
                 }
             }

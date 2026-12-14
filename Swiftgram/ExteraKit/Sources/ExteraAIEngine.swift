@@ -27,11 +27,12 @@ public final class ExteraAIEngine: ObservableObject {
     private init() {
         if let data = UserDefaults.standard.data(forKey: historyKey),
            let decoded = try? JSONDecoder().decode([ExteraAIMessage].self, from: data) {
-            self.history = decoded
+            self.history = Array(decoded.suffix(100))
         }
     }
 
     private func saveHistory() {
+        if history.count > 100 { history.removeFirst(history.count - 100) }
         if let data = try? JSONEncoder().encode(history) {
             UserDefaults.standard.set(data, forKey: historyKey)
         }
@@ -49,6 +50,7 @@ public final class ExteraAIEngine: ObservableObject {
         roleOverride: ExteraAIRole? = nil,
         appendToHistory: Bool = true
     ) async -> String? {
+        guard !isGenerating else { return nil }
         let prefs = ExteraConfigStore.shared.preferences
         let apiKey = prefs.aiApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty else {

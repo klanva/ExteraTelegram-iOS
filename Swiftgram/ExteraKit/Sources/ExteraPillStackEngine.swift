@@ -24,6 +24,7 @@ public final class ExteraPillStackEngine: ObservableObject {
             pills = []
             return
         }
+        guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
 
@@ -50,6 +51,7 @@ public final class ExteraPillStackEngine: ObservableObject {
             }
         }
 
+        guard !Task.isCancelled, ExteraConfigStore.shared.preferences.pillStackEnabled else { return }
         self.pills = resolved
     }
 

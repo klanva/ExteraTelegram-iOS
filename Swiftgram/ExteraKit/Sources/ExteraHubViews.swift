@@ -415,7 +415,7 @@ struct ExteraHubRootView: View {
                 navRow(title: "Виджеты Pill Stack", subtitle: "Погода, курсы и любые JSON API", icon: "capsule.fill", color: .cyan) {
                     sgNav?.push(title: "Pill Stack") { ExteraPillStackEditorView() }
                 }
-                navRow(title: "Плагины JS и анализатор", subtitle: "Активно: \(pluginEngine.plugins.filter { $0.isInstalled && $0.isEnabled }.count) · JavaScriptCore", icon: "puzzlepiece.extension.fill", color: .orange) {
+                navRow(title: "Плагины", subtitle: store.preferences.pluginsSafeMode || !store.preferences.pluginsEnabled ? "Приостановлены" : "Активно: \(pluginEngine.plugins.filter { $0.isInstalled && $0.isEnabled }.count) · Журнал", icon: "puzzlepiece.extension.fill", color: .orange) {
                     sgNav?.push(title: "Плагины JS") { ExteraPluginsManagerView() }
                 }
             }
@@ -435,6 +435,7 @@ struct ExteraHubRootView: View {
                 }
                 Button("Импорт настроек из буфера") {
                     if let text = UIPasteboard.general.string, store.importJSON(text) {
+                        pluginEngine.reload()
                         statusMessage = "Настройки восстановлены и применены"
                     } else {
                         statusMessage = "В буфере нет корректного JSON"
@@ -451,7 +452,7 @@ struct ExteraHubRootView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("exteraGram · Telegram 13.2.1")
                         .font(.footnote.weight(.semibold))
-                    Text("Версия для iPhone на базе Telegram iOS.")
+                    Text("История ИИ хранит до 100 последних записей на этом устройстве.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -459,8 +460,10 @@ struct ExteraHubRootView: View {
         }
         .listStyle(.insetGrouped)
         .onAppear {
-            Task { await pillEngine.refreshAll(prefs: store.preferences) }
             guard !didRoute else { return }
+            if store.preferences.pillStackEnabled {
+                Task { await pillEngine.refreshAll(prefs: store.preferences) }
+            }
             didRoute = true
             if let section = initialSection {
                 switch section {
@@ -1403,80 +1406,181 @@ struct ExteraPluginsManagerView: View {
     """
     @State private var analysisReport: ExteraPluginSecurityReport?
     @State private var statusMsg: String?
+    @State private var installing = false
+    @State private var showImport = false
+    @State private var confirmInstall = false
+    @State private var preview = "/shrug"
+    @State private var output: String?
+    @State private var showLogs = false
+    @State private var errorsOnly = false
+
+    private var active: Bool { store.preferences.pluginsEnabled && !store.preferences.pluginsSafeMode }
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Движок JS-плагинов (JavaScriptCore)", isOn: $store.preferences.pluginsEnabled)
+            Section(footer: Text("Нажмите ⚡️ в панели ввода для обработки обычного текста. Отправка остаётся за вами. Безопасный режим приостанавливает все плагины.")) {
+                Toggle("Плагины", isOn: $store.preferences.pluginsEnabled)
                 Toggle("Безопасный режим", isOn: $store.preferences.pluginsSafeMode)
-                Toggle("Статический анализ перед установкой", isOn: $store.preferences.pluginsStaticAnalysis)
             }
-
-            Section(header: Text("Установленные")) {
+            Section("Установленные") {
                 ForEach(engine.plugins.filter(\.isInstalled)) { plugin in
-                    Toggle(isOn: Binding(
-                        get: { plugin.isEnabled },
-                        set: { engine.setEnabled(id: plugin.id, enabled: $0) }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(plugin.name) v\(plugin.version)")
+                    ExteraPluginRow(plugin: plugin, active: active)
+                }
+            }
+            Section("Проверить без отправки") {
+                TextField("Команда или текст", text: $preview)
+                    .autocorrectionDisabled(true)
+                    .onChange(of: preview) { _ in output = nil }
+                Button {
+                    let original = preview
+                    Task {
+                        let value = await engine.transformOutgoingText(original)
+                        if original == preview { output = value }
+                    }
+                } label: {
+                    if engine.isRunning { ProgressView("Обработка…") } else { Label("Выполнить", systemImage: "bolt") }
+                }
+                .disabled(!active || engine.isRunning || preview.isEmpty)
+                if let output { Text(output).textSelection(.enabled) }
+            }
+            Section {
+                DisclosureGroup("Журнал · \(engine.logs.count)", isExpanded: $showLogs) {
+                    Toggle("Только ошибки", isOn: $errorsOnly)
+                    ForEach(engine.logs.filter { !errorsOnly || $0.isError }) { entry in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(entry.pluginId, systemImage: entry.isError ? "exclamationmark.triangle" : "puzzlepiece")
                                 .font(.subheadline.weight(.semibold))
-                            Text(plugin.description)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
+                            Text(entry.message)
+                            HStack {
+                                Text(entry.date, style: .time)
+                                if let ms = entry.milliseconds { Text("\(ms) мс") }
+                            }.monospacedDigit().foregroundColor(.secondary)
+                        }.font(.footnote)
                     }
+                    Text("Последние 60 событий текущего сеанса. Текст сообщений и ответы скриптов не записываются.")
+                        .font(.footnote).foregroundColor(.secondary)
+                    Button("Очистить журнал", role: .destructive) { engine.clearLogs() }
+                        .disabled(engine.logs.isEmpty)
                 }
             }
+            catalog
+            installation
+        }
+    }
 
-            let catalog = engine.plugins.filter { !$0.isInstalled }
-            if !catalog.isEmpty {
-                Section(header: Text("Каталог плагинов")) {
-                    ForEach(catalog) { plugin in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(plugin.name).font(.subheadline.weight(.semibold))
-                                Text(plugin.description).font(.caption).foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            Button("Ставить") {
-                                engine.installBuiltIn(id: plugin.id)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Section(header: Text("Установить свой JS-плагин")) {
-                TextEditor(text: $customSource)
-                    .font(.system(.caption, design: .monospaced))
-                    .frame(minHeight: 150)
-                Button("Проверить анализатором безопасности") {
-                    analysisReport = engine.analyzeSecurity(sourceCode: customSource)
-                }
-                if let report = analysisReport {
-                    ForEach(report.capabilities, id: \.self) { cap in
-                        Label(cap, systemImage: "checkmark.shield")
-                            .font(.caption)
-                            .foregroundColor(.green)
-                    }
-                    ForEach(report.warnings, id: \.self) { warn in
-                        Label(warn, systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundColor(.orange)
-                    }
-                }
-                Button("Установить плагин") {
-                    switch engine.installCustom(sourceCode: customSource) {
-                    case .success(let p): statusMsg = "Установлен: \(p.name)"
-                    case .failure(let err): statusMsg = "Ошибка: \(err.localizedDescription)"
-                    }
-                }
-                if let statusMsg {
-                    Text(statusMsg).font(.caption).foregroundColor(.secondary)
+    private var catalog: some View {
+        Section("Каталог") {
+            ForEach(engine.plugins.filter { !$0.isInstalled }) { plugin in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(plugin.name).font(.headline)
+                    Text(plugin.description).font(.subheadline).foregroundColor(.secondary)
+                    Button("Установить") { engine.installBuiltIn(id: plugin.id) }
+                        .buttonStyle(.borderless)
                 }
             }
         }
+    }
+
+    private var installation: some View {
+        Section {
+            DisclosureGroup("Свой плагин JavaScript", isExpanded: $showImport) {
+                TextEditor(text: $customSource)
+                    .font(.system(.caption, design: .monospaced))
+                    .autocorrectionDisabled(true)
+                    .textInputAutocapitalization(.never)
+                    .frame(minHeight: 160)
+                    .disabled(installing)
+                    .onChange(of: customSource) { _ in analysisReport = nil; statusMsg = nil }
+                Button("Проверить код") { analysisReport = engine.analyzeSecurity(sourceCode: customSource) }
+                    .disabled(installing || customSource.utf8.count > 65536)
+                if customSource.utf8.count > 65536 { Text("Максимум 64 КБ").foregroundColor(.secondary) }
+                if let report = analysisReport {
+                    ForEach(report.capabilities, id: \.self) { cap in Label(cap, systemImage: "info.circle") }
+                    ForEach(report.warnings, id: \.self) { warning in Label(warning, systemImage: "exclamationmark.triangle") }
+                    Button("Установить выключенным") { confirmInstall = true }
+                        .disabled(installing)
+                        .confirmationDialog("Установить плагин?", isPresented: $confirmInstall, titleVisibility: .visible) {
+                            Button("Установить") {
+                                installing = true
+                                let source = customSource
+                                Task {
+                                    switch await engine.installCustom(sourceCode: source, confirmed: true) {
+                                    case .success(let plugin): statusMsg = "Установлен «\(plugin.name)». Включите его в списке выше."
+                                    case .failure(let error): statusMsg = error.localizedDescription
+                                    }
+                                    installing = false
+                                }
+                            }
+                        } message: {
+                            Text("Проверка кода не гарантирует безопасность. Включённый плагин получит черновик при нажатии ⚡️. Устанавливайте только код из доверенного источника.")
+                        }
+                }
+                if let statusMsg { Text(statusMsg).font(.footnote).foregroundColor(.secondary) }
+            }
+        }
+    }
+}
+
+private struct ExteraPluginRow: View {
+    let plugin: ExteraJSPlugin
+    let active: Bool
+    @ObservedObject private var engine = ExteraJSPluginEngine.shared
+    @State private var expanded = false
+    @State private var remove = false
+    @State private var fields: [ExteraPluginSettingItem] = []
+    @State private var loading = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(get: { plugin.isEnabled }, set: { engine.setEnabled(id: plugin.id, enabled: $0) })) {
+                Text(plugin.name).font(.body.weight(.medium))
+            }
+            Text(plugin.description).font(.subheadline).foregroundColor(.secondary)
+            DisclosureGroup("Настройки", isExpanded: $expanded) {
+                Text("\(plugin.author) · \(plugin.version)").font(.caption).foregroundColor(.secondary)
+                if loading { ProgressView() }
+                ForEach(fields) { field in
+                    if field.kind == "toggle" {
+                        Toggle(field.title, isOn: Binding(get: { value(field) == "true" }, set: { set(field, $0 ? "true" : "false") }))
+                    } else if field.kind == "input" {
+                        Text(field.title).font(.subheadline)
+                        TextField(field.title, text: Binding(get: { value(field) }, set: { set(field, $0) }))
+                            .textFieldStyle(.roundedBorder)
+                    } else {
+                        Text(field.title).font(.headline)
+                    }
+                    if let subtitle = field.subtitle { Text(subtitle).font(.caption).foregroundColor(.secondary) }
+                }
+                if !plugin.isBuiltIn {
+                    DisclosureGroup("Исходный код") {
+                        Text(plugin.sourceCode).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    }
+                }
+                Button("Удалить плагин", role: .destructive) { remove = true }
+                    .buttonStyle(.borderless)
+                    .confirmationDialog("Удалить плагин и его настройки?", isPresented: $remove, titleVisibility: .visible) {
+                        Button("Удалить", role: .destructive) { engine.uninstall(id: plugin.id) }
+                    }
+            }
+        }
+        .task(id: expanded && active && plugin.isEnabled) {
+            fields = []
+            loading = expanded && active && plugin.isEnabled
+            if loading {
+                let schema = await engine.settingsSchema(for: plugin)
+                guard !Task.isCancelled else { return }
+                fields = schema
+                loading = false
+            }
+        }
+    }
+
+    private func value(_ field: ExteraPluginSettingItem) -> String {
+        engine.settingValue(pluginId: plugin.id, key: field.key, fallback: field.defaultValue)
+    }
+
+    private func set(_ field: ExteraPluginSettingItem, _ value: String) {
+        engine.setSettingValue(pluginId: plugin.id, key: field.key, value: value)
     }
 }
 

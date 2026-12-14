@@ -1,5 +1,6 @@
 import Foundation
 import JavaScriptCore
+import Combine
 
 public struct ExteraPluginSecurityReport: Equatable {
     public let capabilities: [String]
@@ -34,6 +35,7 @@ public struct ExteraPluginLog: Identifiable, Equatable {
     public let message: String
     public let isError: Bool
     public let date = Date()
+    public var milliseconds: Int? = nil
 }
 
 /// Native iOS JavaScriptCore Plugin Engine with exteraGram 13.2.2 Static Security Analyzer.
@@ -41,32 +43,39 @@ public final class ExteraJSPluginEngine: ObservableObject {
     public static let shared = ExteraJSPluginEngine()
     private let defaults: UserDefaults
     private let customStorageKey = "exteragram.native.jsplugins.v1"
-    private let settingPrefix = "exteragram.native.plugin.opt."
+    private let settingPrefix = "exteragram.native.plugin.options.v2."
+    private let installedKey = "exteragram.native.plugin.installed.v2"
+    private let config: ExteraConfigStore
+    private var revision = 0
+    @Published public private(set) var isRunning = false
+    private static let queue = DispatchQueue(label: "extera.plugins.builtins", qos: .userInitiated)
+
 
     @Published public private(set) var plugins: [ExteraJSPlugin] = []
     @Published public private(set) var logs: [ExteraPluginLog] = []
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.config = defaults === UserDefaults.standard ? .shared : ExteraConfigStore(defaults: defaults)
         reload()
     }
 
     public func reload() {
         var list = Self.builtInPlugins
-        let enabledSet = Set(ExteraConfigStore.shared.preferences.enabledPluginIds)
+        let enabled = Set(config.preferences.enabledPluginIds)
+        let installed = Set(defaults.stringArray(forKey: installedKey) ?? Array(enabled))
+        for index in list.indices {
+            list[index].isInstalled = defaults.object(forKey: installedKey) == nil ? (list[index].isInstalled || installed.contains(list[index].id)) : installed.contains(list[index].id)
+            list[index].isEnabled = list[index].isInstalled && enabled.contains(list[index].id)
+        }
         if let data = defaults.data(forKey: customStorageKey),
            let custom = try? JSONDecoder().decode([ExteraJSPlugin].self, from: data) {
-            for item in custom {
-                if let idx = list.firstIndex(where: { $0.id == item.id }) {
-                    list[idx] = item
-                } else {
-                    list.append(item)
-                }
+            for item in custom where !item.isBuiltIn && Self.validId(item.id) && item.sourceCode.utf8.count <= 65536 {
+                guard !list.contains(where: { $0.id == item.id }) else { continue }
+                list.append(item)
             }
         }
-        for idx in list.indices where list[idx].isBuiltIn {
-            list[idx].isEnabled = list[idx].isInstalled && enabledSet.contains(list[idx].id)
-        }
+        revision &+= 1
         self.plugins = list
     }
 
@@ -75,7 +84,7 @@ public final class ExteraJSPluginEngine: ObservableObject {
         var caps: [String] = []
         var warns: [String] = []
         if sourceCode.contains("onSendMessage") {
-            caps.append("Перехват исходящих сообщений (onSendMessage)")
+            caps.append("Обработка черновика по кнопке ⚡️")
         }
         if sourceCode.contains("createSettings") {
             caps.append("Собственный экран настроек (createSettings)")
@@ -99,124 +108,175 @@ public final class ExteraJSPluginEngine: ObservableObject {
         return ExteraPluginSecurityReport(capabilities: caps, warnings: warns)
     }
 
-    public func installCustom(sourceCode: String) -> Result<ExteraJSPlugin, Error> {
+    private static func validId(_ id: String) -> Bool {
+        id.range(of: #"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"#, options: .regularExpression) != nil
+            && !id.lowercased().hasPrefix("extera.")
+    }
+
+    /// Parse only. Installation never executes plugin code or enables a custom plugin.
+    @MainActor
+    public func installCustom(sourceCode: String, confirmed: Bool = false) async -> Result<ExteraJSPlugin, Error> {
+        func failure(_ text: String) -> Result<ExteraJSPlugin, Error> {
+            appendLog(pluginId: "import", message: text, isError: true)
+            return .failure(NSError(domain: "ExteraPlugins", code: 1, userInfo: [NSLocalizedDescriptionKey: text]))
+        }
+        guard confirmed else { return failure("Подтвердите установку") }
+        guard sourceCode.utf8.count <= 65536 else { return failure("Максимальный размер — 64 КБ") }
         let meta = parseMeta(sourceCode)
-        let id = meta["__id__"] ?? "custom.\(UUID().uuidString.prefix(8).lowercased())"
-        let name = meta["__name__"] ?? "Свой JS-плагин"
-        let desc = meta["__description__"] ?? "Пользовательский плагин exteraGram"
-        let author = meta["__author__"] ?? "@user"
-        let version = meta["__version__"] ?? "1.0"
-
-        guard let ctx = JSContext() else {
-            return .failure(NSError(domain: "ExteraPlugins", code: 1, userInfo: [NSLocalizedDescriptionKey: "JSContext недоступен"]))
+        guard let id = meta["__id__"], Self.validId(id) else { return failure("Укажите уникальный __id__ без префикса extera.") }
+        guard sourceCode.contains("onSendMessage") else { return failure("Нет функции onSendMessage") }
+        // Function compiles the body without invoking it. No user source is evaluated here.
+        let valid: Bool = await withCheckedContinuation { continuation in
+            Self.queue.async {
+                let result = autoreleasepool { () -> Bool in
+                    guard let ctx = JSContext(), let fn = ctx.objectForKeyedSubscript("Function") else { return false }
+                    let value = fn.construct(withArguments: [sourceCode])
+                    return ctx.exception == nil && value?.isObject == true
+                }
+                continuation.resume(returning: result)
+            }
         }
-        var syntaxErr: String?
-        ctx.exceptionHandler = { _, exc in syntaxErr = exc?.toString() }
-        ctx.evaluateScript(sourceCode)
-        if let syntaxErr {
-            appendLog(pluginId: id, message: "Ошибка синтаксиса: \(syntaxErr)", isError: true)
-            return .failure(NSError(domain: "ExteraPlugins", code: 2, userInfo: [NSLocalizedDescriptionKey: syntaxErr]))
+        guard valid else { return failure("Ошибка синтаксиса JavaScript") }
+        guard !Task.isCancelled, !plugins.contains(where: { $0.id == id }) else {
+            return failure("Установка отменена или идентификатор уже занят")
         }
-
-        let plugin = ExteraJSPlugin(
-            id: id,
-            name: name,
-            description: desc,
-            author: author,
-            version: version,
-            sourceCode: sourceCode,
-            isBuiltIn: false,
-            isInstalled: true,
-            isEnabled: true
-        )
-        if let idx = plugins.firstIndex(where: { $0.id == id }) {
-            plugins[idx] = plugin
-        } else {
-            plugins.append(plugin)
-        }
+        let plugin = ExteraJSPlugin(id: id, name: String((meta["__name__"] ?? id).prefix(80)),
+            description: String((meta["__description__"] ?? "Пользовательский плагин").prefix(240)),
+            author: String((meta["__author__"] ?? "").prefix(64)), version: String((meta["__version__"] ?? "1.0").prefix(20)),
+            sourceCode: sourceCode, isBuiltIn: false, isInstalled: true, isEnabled: false)
+        plugins.append(plugin)
         persistCustom()
         syncEnabledIds()
-        appendLog(pluginId: id, message: "Установлен «\(name)» v\(version)")
+        appendLog(pluginId: id, message: "Установлен и выключен")
         return .success(plugin)
     }
 
     public func setEnabled(id: String, enabled: Bool) {
-        guard let idx = plugins.firstIndex(where: { $0.id == id }) else { return }
+        guard let idx = plugins.firstIndex(where: { $0.id == id && $0.isInstalled }) else { return }
         plugins[idx].isEnabled = enabled
         if !plugins[idx].isBuiltIn { persistCustom() }
         syncEnabledIds()
+        appendLog(pluginId: id, message: enabled ? "Включён" : "Выключен")
     }
 
     public func installBuiltIn(id: String) {
-        guard let idx = plugins.firstIndex(where: { $0.id == id }) else { return }
+        guard let idx = plugins.firstIndex(where: { $0.id == id && $0.isBuiltIn }) else { return }
         plugins[idx].isInstalled = true
-        plugins[idx].isEnabled = true
+        setEnabled(id: id, enabled: true)
+    }
+
+    public func uninstall(id: String) {
+        guard let idx = plugins.firstIndex(where: { $0.id == id }) else { return }
+        if plugins[idx].isBuiltIn {
+            plugins[idx].isInstalled = false
+            plugins[idx].isEnabled = false
+        } else {
+            plugins.remove(at: idx)
+            persistCustom()
+        }
+        defaults.removeObject(forKey: settingPrefix + id)
         syncEnabledIds()
-        appendLog(pluginId: id, message: "Активирован «\(plugins[idx].name)»")
+        appendLog(pluginId: id, message: "Удалён")
+    }
+
+    public func clearLogs() { logs.removeAll(keepingCapacity: false) }
+
+    private func options(_ id: String) -> [String: String] {
+        defaults.dictionary(forKey: settingPrefix + id) as? [String: String] ?? [:]
     }
 
     public func settingValue(pluginId: String, key: String, fallback: String) -> String {
-        defaults.string(forKey: "\(settingPrefix)\(pluginId).\(key)") ?? fallback
+        options(pluginId)[key] ?? fallback
     }
 
     public func setSettingValue(pluginId: String, key: String, value: String) {
-        defaults.set(value, forKey: "\(settingPrefix)\(pluginId).\(key)")
+        var values = options(pluginId)
+        values[key] = String(value.prefix(2048))
+        defaults.set(values, forKey: settingPrefix + pluginId)
+        revision &+= 1
         objectWillChange.send()
     }
 
-    public func settingsSchema(for plugin: ExteraJSPlugin) -> [ExteraPluginSettingItem] {
-        guard let ctx = makeContext(pluginId: plugin.id) else { return [] }
-        ctx.evaluateScript(plugin.sourceCode)
-        guard let fn = ctx.objectForKeyedSubscript("createSettings"), !fn.isUndefined,
-              let arr = fn.call(withArguments: [])?.toArray() as? [[String: Any]] else {
-            return []
-        }
-        return arr.compactMap { d in
-            guard let key = d["key"] as? String,
-                  let kind = d["kind"] as? String,
-                  let title = d["title"] as? String else { return nil }
-            return ExteraPluginSettingItem(
-                key: key,
-                kind: kind,
-                title: title,
-                subtitle: d["subtitle"] as? String,
-                defaultValue: d["default"] as? String ?? ""
-            )
+    /// Only bundled sources enter JavaScriptCore. Each context and its JSValues
+    /// live inside one autorelease pool on the serial queue.
+    private static func bundled(_ plugin: ExteraJSPlugin, text: String?, options: [String: String]) async -> String? {
+        guard plugin.isBuiltIn else { return nil }
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                let result: String? = autoreleasepool {
+                    guard let ctx = JSContext() else { return nil }
+                    let read: @convention(block) (String, String) -> String = { key, fallback in options[key] ?? fallback }
+                    ctx.setObject(read, forKeyedSubscript: "getSetting" as NSString)
+                    ctx.evaluateScript(plugin.sourceCode)
+                    guard ctx.exception == nil else { return nil }
+                    if let text {
+                        guard let hook = ctx.objectForKeyedSubscript("onSendMessage"),
+                              let result = hook.call(withArguments: [text]), result.isString, ctx.exception == nil else { return nil }
+                        return result.toString()
+                    }
+                    return ctx.evaluateScript("JSON.stringify(typeof createSettings === 'function' ? createSettings() : [])")?.toString()
+                }
+                continuation.resume(returning: result)
+            }
         }
     }
 
-    public func transformOutgoingText(_ text: String) -> String {
-        let prefs = ExteraConfigStore.shared.preferences
-        var current = prefs.filterZalgoEnabled ? ExteraTextTools.stripZalgo(text) : text
-        guard prefs.pluginsEnabled && !prefs.pluginsSafeMode else { return current }
+    @MainActor
+    private func run(_ plugin: ExteraJSPlugin, text: String?) async -> String? {
+        let values = options(plugin.id)
+        if plugin.isBuiltIn { return await Self.bundled(plugin, text: text, options: values) }
+        #if os(iOS)
+        let worker = ExteraPluginWorker()
+        return await worker.run(source: plugin.sourceCode, text: text, options: values)
+        #else
+        return nil
+        #endif
+    }
 
+    @MainActor
+    public func settingsSchema(for plugin: ExteraJSPlugin) async -> [ExteraPluginSettingItem] {
+        guard plugin.isInstalled, plugin.isEnabled, config.preferences.pluginsEnabled, !config.preferences.pluginsSafeMode,
+              plugins.contains(plugin), plugin.sourceCode.contains("createSettings"),
+              let raw = await run(plugin, text: nil), let data = raw.data(using: .utf8),
+              let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        var keys = Set<String>()
+        return items.prefix(32).compactMap { item in
+            guard let key = item["key"] as? String, !key.isEmpty, key.count <= 64,
+                  let kind = item["kind"] as? String, ["toggle", "input", "header"].contains(kind),
+                  let title = item["title"] as? String, keys.insert(key).inserted else { return nil }
+            let fallback = item["default"] as? String ?? ((item["default"] as? Bool) == true ? "true" : "")
+            return ExteraPluginSettingItem(key: key, kind: kind, title: String(title.prefix(96)),
+                subtitle: item["subtitle"] as? String, defaultValue: fallback)
+        }
+    }
+
+    /// Explicit draft transformation. A stale, failed or cancelled run never replaces the draft.
+    @MainActor
+    public func transformOutgoingText(_ text: String) async -> String {
+        let prefs = config.preferences
+        guard prefs.pluginsEnabled, !prefs.pluginsSafeMode, !isRunning, !text.isEmpty,
+              text.utf16.count <= 32768 else { return text }
+        isRunning = true
+        defer { isRunning = false }
+        let version = revision
+        var current = text
         for plugin in plugins where plugin.isInstalled && plugin.isEnabled {
-            guard let ctx = makeContext(pluginId: plugin.id) else { continue }
-            ctx.evaluateScript(plugin.sourceCode)
-            guard let hook = ctx.objectForKeyedSubscript("onSendMessage"), !hook.isUndefined,
-                  let out = hook.call(withArguments: [current]),
-                  out.isString,
-                  let updated = out.toString() else {
-                continue
+            guard !Task.isCancelled, version == revision, config.preferences.pluginsEnabled,
+                  !config.preferences.pluginsSafeMode else { return text }
+            let start = ProcessInfo.processInfo.systemUptime
+            let output = await run(plugin, text: current)
+            let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            guard !Task.isCancelled, version == revision, config.preferences.pluginsEnabled,
+                  !config.preferences.pluginsSafeMode else { return text }
+            guard let output, !output.isEmpty, output.utf16.count <= 32768 else {
+                appendLog(pluginId: plugin.id, message: "Ошибка, тайм-аут или неверный результат", isError: true, milliseconds: elapsed)
+                if !plugin.isBuiltIn { setEnabled(id: plugin.id, enabled: false) }
+                return text
             }
-            if updated != current {
-                appendLog(pluginId: plugin.id, message: "Преобразован текст")
-                current = updated
-            }
+            appendLog(pluginId: plugin.id, message: output == current ? "Без изменений" : "Текст изменён", milliseconds: elapsed)
+            current = output
         }
         return current
-    }
-
-    private func makeContext(pluginId: String) -> JSContext? {
-        guard let ctx = JSContext() else { return nil }
-        ctx.exceptionHandler = { [weak self] _, exc in
-            self?.appendLog(pluginId: pluginId, message: exc?.toString() ?? "JS error", isError: true)
-        }
-        let getSetting: @convention(block) (String, String) -> String = { [weak self] k, fb in
-            self?.settingValue(pluginId: pluginId, key: k, fallback: fb) ?? fb
-        }
-        ctx.setObject(getSetting, forKeyedSubscript: "getSetting" as NSString)
-        return ctx
     }
 
     private func parseMeta(_ src: String) -> [String: String] {
@@ -238,11 +298,13 @@ public final class ExteraJSPluginEngine: ObservableObject {
     }
 
     private func syncEnabledIds() {
-        ExteraConfigStore.shared.preferences.enabledPluginIds = plugins.filter(\.isEnabled).map(\.id)
+        revision &+= 1
+        defaults.set(plugins.filter(\.isInstalled).map(\.id), forKey: installedKey)
+        config.preferences.enabledPluginIds = plugins.filter(\.isEnabled).map(\.id)
     }
 
-    private func appendLog(pluginId: String, message: String, isError: Bool = false) {
-        logs.insert(ExteraPluginLog(pluginId: pluginId, message: message, isError: isError), at: 0)
+    private func appendLog(pluginId: String, message: String, isError: Bool = false, milliseconds: Int? = nil) {
+        logs.insert(ExteraPluginLog(pluginId: pluginId, message: message, isError: isError, milliseconds: milliseconds), at: 0)
         if logs.count > 60 { logs.removeLast(logs.count - 60) }
     }
 
@@ -343,7 +405,11 @@ public final class ExteraJSPluginEngine: ObservableObject {
             const __id__ = "extera.clean_links";
             const __name__ = "Очистка трекинг-ссылок";
             function onSendMessage(text) {
-              return text.replace(/([?&])(utm_[a-z]+|fbclid|yclid|si)=[^&\\s]+/gi, "").replace(/\\?(?=\\s|$)/g, "");
+              return text.replace(/https?:\\/\\/[^\\s?#]+\\?[^\\s#]*/gi, function(url) {
+                var i = url.indexOf("?"), parts = url.slice(i+1).split("&");
+                var keep = parts.filter(function(part) { return !/^(utm_[a-z_]+|fbclid|yclid|si)=/i.test(part); });
+                return url.slice(0,i) + (keep.length ? "?" + keep.join("&") : "");
+              });
             }
             """,
             isBuiltIn: true,

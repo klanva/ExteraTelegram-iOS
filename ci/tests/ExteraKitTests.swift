@@ -16,7 +16,7 @@ private func assertTrue(_ cond: Bool, _ label: String) {
 
 @main
 struct ExteraKitTestRunner {
-    static func main() {
+    @MainActor static func main() async {
         runPortableTests()
         // 1. Inline Calculator + Superscript Powers + Currencies + Units + TimeZones
         let inline = ExteraInlineEngine()
@@ -77,10 +77,35 @@ struct ExteraKitTestRunner {
         // 4. JS Plugin Engine + Static Security Analyzer
         let suite = UserDefaults(suiteName: "extera.ci.test.\(UUID().uuidString)")!
         let plugins = ExteraJSPluginEngine(defaults: suite)
-        assertEq(plugins.transformOutgoingText("/shrug"), #"¯\_(ツ)_/¯"#, "js shrug")
-        assertEq(plugins.transformOutgoingText("Привет -- <<exteraGram>>"), "Привет — «exteraGram»", "js typograph")
+        assertEq(await plugins.transformOutgoingText("/shrug"), #"¯\_(ツ)_/¯"#, "js shrug")
+        assertEq(await plugins.transformOutgoingText("Привет -- <<exteraGram>>"), "Привет — «exteraGram»", "js typograph")
         let dangerReport = plugins.analyzeSecurity(sourceCode: "fetch('https://evil.test'); sendStars(100);")
         assertTrue(dangerReport.requiresConfirmation, "static analyzer detects network + payment")
+
+        let schema = await plugins.settingsSchema(for: plugins.plugins[0])
+        assertEq(schema.count, 2, "text tools settings")
+        plugins.setSettingValue(pluginId: "extera.quick_replies", key: "busy", value: "Проверка")
+        assertEq(await plugins.transformOutgoingText("/busy"), "Проверка", "custom quick reply")
+        plugins.installBuiltIn(id: "extera.clean_links")
+        assertEq(await plugins.transformOutgoingText("https://example.org/?utm_host=test&q=ok#here"), "https://example.org/?q=ok#here", "preserve non-tracking parameters")
+        plugins.installBuiltIn(id: "extera.spoiler_cmd")
+        plugins.reload()
+        assertEq(await plugins.transformOutgoingText("/sp text"), "||text||", "installed catalog plugin survives reload")
+        let custom = #"const __id__ = "custom.demo"; function onSendMessage(x) { return x; }"#
+        if case .success = await plugins.installCustom(sourceCode: custom) { fatalError("confirmation missing") }
+        guard case let .success(installed) = await plugins.installCustom(sourceCode: custom, confirmed: true) else { fatalError("valid source") }
+        assertTrue(!installed.isEnabled, "custom disabled until user opts in")
+        if case .success = await plugins.installCustom(sourceCode: custom, confirmed: true) { fatalError("duplicate plugin") }
+        if case .success = await plugins.installCustom(sourceCode: custom + " {", confirmed: true) { fatalError("malformed source") }
+        if case .success = await plugins.installCustom(sourceCode: custom.replacingOccurrences(of: "custom.demo", with: "extera.text_tools"), confirmed: true) { fatalError("reserved name") }
+        plugins.uninstall(id: installed.id)
+        plugins.reload()
+        assertTrue(!plugins.plugins.contains { $0.id == installed.id }, "uninstall persisted")
+        for _ in 0..<70 { plugins.setEnabled(id: "extera.text_tools", enabled: true) }
+        assertEq(plugins.logs.count, 60, "bounded log storage")
+        assertTrue(!plugins.logs.contains { $0.message.contains("Проверка") }, "no message contents in log")
+        plugins.clearLogs()
+        assertTrue(plugins.logs.isEmpty, "clear logs")
 
         // 5. Data Export & Deep Link Router
         let route = ExteraPushRelayBridge.parse(url: URL(string: "exteragram://chat?id=-100192837465&msg=42")!)

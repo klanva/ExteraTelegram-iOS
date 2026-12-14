@@ -20,7 +20,7 @@ jobs:
       - name: Parse ExteraKit and run portable regression checks
         run: |
           swiftc --version
-          swiftc -frontend -parse Swiftgram/ExteraKit/Sources/*.swift
+          swiftc -frontend -parse Swiftgram/ExteraKit/Sources/*.swift Swiftgram/SGTranslate/Sources/*.swift ci/tests/*.swift
           swiftc -parse-as-library -warnings-as-errors -D EXTERA_PORTABLE \
             Swiftgram/ExteraKit/Sources/Extera{Config,InlineEngine,FeedFilters}.swift \
             Swiftgram/SGTranslate/Sources/SGTranslationRanges.swift \

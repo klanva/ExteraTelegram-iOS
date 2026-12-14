@@ -27,6 +27,8 @@ concurrency:
 
 jobs:
   exterakit-verify:
+    # Full builds already call cmd_verify() in ci/extera_ci.py before Bazel.
+    if: github.event_name != 'workflow_dispatch' || !inputs.build_full_ipa
     name: Verify ExteraKit + Official Icons (macos-26)
     runs-on: macos-26
     timeout-minutes: 15
@@ -41,7 +43,6 @@ jobs:
 
   build-ipa:
     name: Build exteraGram-unsigned.ipa
-    needs: exterakit-verify
     if: github.event_name == 'workflow_dispatch' && inputs.build_full_ipa
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
@@ -123,6 +124,12 @@ jobs:
             --build-number "${GITHUB_RUN_NUMBER:-1322}" \
             --cache-dir "$HOME/telegram-bazel-cache"
 
+      - name: Check archive and write build receipt
+        run: |
+          unzip -tq artifacts/exteraGram-unsigned.ipa
+          git rev-parse HEAD > artifacts/commit.txt
+          shasum -a 256 artifacts/exteraGram-unsigned.ipa > artifacts/sha256.txt
+
       - name: Save Bazel disk cache (even on partial build)
         if: always()
         continue-on-error: true
@@ -135,6 +142,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: exteraGram-unsigned-ipa
-          path: artifacts/exteraGram-unsigned.ipa
+          path: |
+            artifacts/exteraGram-unsigned.ipa
+            artifacts/commit.txt
+            artifacts/sha256.txt
           if-no-files-found: error
           retention-days: 30
