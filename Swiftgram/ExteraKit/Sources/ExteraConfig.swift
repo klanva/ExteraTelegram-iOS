@@ -231,7 +231,9 @@ public final class ExteraConfigStore {
     @Published
     #endif
     public var preferences: ExteraPreferences {
-        didSet { save() }
+        didSet {
+            if oldValue != preferences { save(previous: oldValue) }
+        }
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -245,48 +247,48 @@ public final class ExteraConfigStore {
         syncEngineKeys()
     }
 
-    public func save() {
+    public func save(previous: ExteraPreferences? = nil) {
         if let data = try? JSONEncoder().encode(preferences) {
             defaults.set(data, forKey: key)
         }
-        syncEngineKeys()
+        syncEngineKeys(previous: previous)
     }
 
     /// Mirrors every engine-level preference to flat UserDefaults keys read synchronously
     /// by AvatarNode, Display, TelegramPresentationData, ChatListUI, BrowserUI & ChatMessage*.
-    public func syncEngineKeys() {
+    public func syncEngineKeys(previous: ExteraPreferences? = nil) {
         let p = preferences
-        defaults.set(p.disableNumberRounding, forKey: "extera_disableNumberRounding")
-        defaults.set(p.inAppVibration, forKey: "extera_inAppVibration")
-        defaults.set(p.filterZalgoEnabled, forKey: "extera_filterZalgo")
-        defaults.set(p.relativeLastSeen, forKey: "extera_relativeLastSeen")
-        defaults.set(p.hideArchiveFolder, forKey: "extera_hideArchiveFolder")
-        defaults.set(p.disableUnarchiveSwipe, forKey: "extera_disableUnarchiveSwipe")
-        defaults.set(p.enableAdBlock, forKey: "extera_enableAdBlock")
+        if previous?.disableNumberRounding != p.disableNumberRounding { defaults.set(p.disableNumberRounding, forKey: "extera_disableNumberRounding") }
+        if previous?.inAppVibration != p.inAppVibration { defaults.set(p.inAppVibration, forKey: "extera_inAppVibration") }
+        if previous?.filterZalgoEnabled != p.filterZalgoEnabled { defaults.set(p.filterZalgoEnabled, forKey: "extera_filterZalgo") }
+        if previous?.relativeLastSeen != p.relativeLastSeen { defaults.set(p.relativeLastSeen, forKey: "extera_relativeLastSeen") }
+        if previous?.hideArchiveFolder != p.hideArchiveFolder { defaults.set(p.hideArchiveFolder, forKey: "extera_hideArchiveFolder") }
+        if previous?.disableUnarchiveSwipe != p.disableUnarchiveSwipe { defaults.set(p.disableUnarchiveSwipe, forKey: "extera_disableUnarchiveSwipe") }
+        if previous?.enableAdBlock != p.enableAdBlock { defaults.set(p.enableAdBlock, forKey: "extera_enableAdBlock") }
 
-        defaults.set(p.avatarCorners, forKey: "extera_avatarCorners")
-        defaults.set(p.singleCornerRadius, forKey: "extera_singleCornerRadius")
-        defaults.set(p.showSenderAvatars, forKey: "extera_showSenderAvatars")
-        defaults.set(p.titleTextMode, forKey: "extera_titleTextMode")
-        defaults.set(p.hideFloatingButton, forKey: "extera_hideFloatingButton")
-        defaults.set(p.tabCounterMode, forKey: "extera_tabCounterMode")
+        if previous?.avatarCorners != p.avatarCorners { defaults.set(p.avatarCorners, forKey: "extera_avatarCorners") }
+        if previous?.singleCornerRadius != p.singleCornerRadius { defaults.set(p.singleCornerRadius, forKey: "extera_singleCornerRadius") }
+        if previous?.showSenderAvatars != p.showSenderAvatars { defaults.set(p.showSenderAvatars, forKey: "extera_showSenderAvatars") }
+        if previous?.titleTextMode != p.titleTextMode { defaults.set(p.titleTextMode, forKey: "extera_titleTextMode") }
+        if previous?.hideFloatingButton != p.hideFloatingButton { defaults.set(p.hideFloatingButton, forKey: "extera_hideFloatingButton") }
+        if previous?.tabCounterMode != p.tabCounterMode { defaults.set(p.tabCounterMode, forKey: "extera_tabCounterMode") }
 
-        defaults.set(p.stickerShape, forKey: "extera_stickerShape")
-        defaults.set(p.replyColors, forKey: "extera_replyColors")
-        defaults.set(p.replyEmoji, forKey: "extera_replyEmoji")
-        defaults.set(p.replyBackground, forKey: "extera_replyBackground")
-        defaults.set(p.hideReactionsPrivate, forKey: "extera_hideReactionsPrivate")
-        defaults.set(p.hideReactionsGroups, forKey: "extera_hideReactionsGroups")
-        defaults.set(p.hideReactionsChannels, forKey: "extera_hideReactionsChannels")
-        defaults.set(p.telegramAiEnabled, forKey: "extera_telegramAiEnabled")
-        defaults.set(p.disableGreetingSticker, forKey: "extera_disableGreetingSticker")
-        defaults.set(p.hideKeyboardOnScroll, forKey: "extera_hideKeyboardOnScroll")
-        defaults.set(p.addCommaAfterMention, forKey: "extera_addCommaAfterMention")
-        defaults.set(p.removeMessageTail, forKey: "extera_removeMessageTail")
-        defaults.set(p.replaceEditedWithIcon, forKey: "extera_replaceEditedWithIcon")
-        defaults.set(p.showForwardsCount, forKey: "extera_showForwardsCount")
-        defaults.set(p.hideShareButton, forKey: "extera_hideShareButton")
-        defaults.set(p.doubleTapSeekSec, forKey: "extera_doubleTapSeekSec")
+        if previous?.stickerShape != p.stickerShape { defaults.set(p.stickerShape, forKey: "extera_stickerShape") }
+        if previous?.replyColors != p.replyColors { defaults.set(p.replyColors, forKey: "extera_replyColors") }
+        if previous?.replyEmoji != p.replyEmoji { defaults.set(p.replyEmoji, forKey: "extera_replyEmoji") }
+        if previous?.replyBackground != p.replyBackground { defaults.set(p.replyBackground, forKey: "extera_replyBackground") }
+        if previous?.hideReactionsPrivate != p.hideReactionsPrivate { defaults.set(p.hideReactionsPrivate, forKey: "extera_hideReactionsPrivate") }
+        if previous?.hideReactionsGroups != p.hideReactionsGroups { defaults.set(p.hideReactionsGroups, forKey: "extera_hideReactionsGroups") }
+        if previous?.hideReactionsChannels != p.hideReactionsChannels { defaults.set(p.hideReactionsChannels, forKey: "extera_hideReactionsChannels") }
+        if previous?.telegramAiEnabled != p.telegramAiEnabled { defaults.set(p.telegramAiEnabled, forKey: "extera_telegramAiEnabled") }
+        if previous?.disableGreetingSticker != p.disableGreetingSticker { defaults.set(p.disableGreetingSticker, forKey: "extera_disableGreetingSticker") }
+        if previous?.hideKeyboardOnScroll != p.hideKeyboardOnScroll { defaults.set(p.hideKeyboardOnScroll, forKey: "extera_hideKeyboardOnScroll") }
+        if previous?.addCommaAfterMention != p.addCommaAfterMention { defaults.set(p.addCommaAfterMention, forKey: "extera_addCommaAfterMention") }
+        if previous?.removeMessageTail != p.removeMessageTail { defaults.set(p.removeMessageTail, forKey: "extera_removeMessageTail") }
+        if previous?.replaceEditedWithIcon != p.replaceEditedWithIcon { defaults.set(p.replaceEditedWithIcon, forKey: "extera_replaceEditedWithIcon") }
+        if previous?.showForwardsCount != p.showForwardsCount { defaults.set(p.showForwardsCount, forKey: "extera_showForwardsCount") }
+        if previous?.hideShareButton != p.hideShareButton { defaults.set(p.hideShareButton, forKey: "extera_hideShareButton") }
+        if previous?.doubleTapSeekSec != p.doubleTapSeekSec { defaults.set(p.doubleTapSeekSec, forKey: "extera_doubleTapSeekSec") }
     }
 
     public func exportJSON() -> String? {

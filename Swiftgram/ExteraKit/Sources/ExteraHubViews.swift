@@ -452,7 +452,7 @@ struct ExteraHubRootView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("exteraGram · Telegram 13.2.1")
                         .font(.footnote.weight(.semibold))
-                    Text("История ИИ хранит до 100 последних записей на этом устройстве.")
+                    Text("Дополнительные настройки и инструменты для iPhone.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -598,6 +598,8 @@ struct ExteraAppearanceSettingsView: View {
                                 .foregroundColor(.blue)
                         }
                         Slider(value: $store.preferences.avatarCorners, in: 0...28, step: 1)
+                            .accessibilityLabel("Закругление аватарок")
+                            .accessibilityValue(store.preferences.avatarCorners >= 27.5 ? "Круг" : "\(Int(store.preferences.avatarCorners)) из 28")
                     }
                 }
                 .padding(.vertical, 4)
@@ -662,6 +664,8 @@ struct ExteraChatsSettingsView: View {
                         Text("\(Int(sg.stickerSize))%").foregroundColor(.secondary)
                     }
                     Slider(value: $sg.stickerSize, in: 30...100, step: 5)
+                        .accessibilityLabel("Размер стикеров")
+                        .accessibilityValue("\(Int(sg.stickerSize))%")
                 }
                 Toggle("Показывать время на стикерах", isOn: $sg.stickerTimestamp)
                 Picker("Форма стикеров", selection: $store.preferences.stickerShape) {
@@ -728,6 +732,8 @@ struct ExteraChatsSettingsView: View {
                         Text("\(Int(sg.outgoingPhotoQuality))%").foregroundColor(.secondary)
                     }
                     Slider(value: $sg.outgoingPhotoQuality, in: 40...100, step: 5)
+                        .accessibilityLabel("Качество фото")
+                        .accessibilityValue("\(Int(sg.outgoingPhotoQuality))%")
                 }
                 Toggle("Скрывать плитку камеры в галерее", isOn: $sg.disableGalleryCamera)
                 Toggle("Начинать кружки с задней камеры", isOn: $sg.startTelescopeWithRearCam)
@@ -1274,6 +1280,7 @@ struct ExteraAIChatView: View {
     @ObservedObject private var ai = ExteraAIEngine.shared
     @State private var prompt: String = ""
     @State private var showProviderConfig = false
+    @State private var confirmClearHistory = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1326,6 +1333,9 @@ struct ExteraAIChatView: View {
                             .font(.subheadline)
                             .foregroundColor(.secondary)
                     } else {
+                        if ai.hasOlderHistory {
+                            Button("Показать предыдущие сообщения") { ai.loadOlderHistory() }
+                        }
                         ForEach(ai.history) { item in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.role == "user" ? "Вы" : store.preferences.aiModel)
@@ -1346,9 +1356,10 @@ struct ExteraAIChatView: View {
                                 }
                             }
                         }
-                        Button("Очистить историю", role: .destructive) {
-                            ai.clearHistory()
-                        }
+                        Button("Очистить историю", role: .destructive) { confirmClearHistory = true }
+                            .confirmationDialog("Удалить всю историю ИИ на устройстве?", isPresented: $confirmClearHistory, titleVisibility: .visible) {
+                                Button("Удалить", role: .destructive) { ai.clearHistory() }
+                            }
                     }
                 }
             }
@@ -1371,11 +1382,12 @@ struct ExteraAIChatView: View {
                     }
                 }
                 .accessibilityLabel("Отправить запрос")
-                .disabled(ai.isGenerating || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(ai.isGenerating || store.preferences.aiApiKey.isEmpty || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(12)
             .background(Color(.systemGroupedBackground))
         }
+        .onDisappear { ai.releaseOlderHistory() }
         .onAppear {
             guard !didPrefill else { return }
             didPrefill = true

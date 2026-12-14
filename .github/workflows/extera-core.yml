@@ -21,8 +21,22 @@ jobs:
         run: |
           swiftc --version
           swiftc -frontend -parse Swiftgram/ExteraKit/Sources/*.swift Swiftgram/SGTranslate/Sources/*.swift ci/tests/*.swift
+          swiftc -frontend -parse -target arm64-apple-ios15.0-simulator -D EXTERA_SCREENSHOT_CAPTURE Swiftgram/ExteraKit/Sources/*.swift
           swiftc -parse-as-library -warnings-as-errors -D EXTERA_PORTABLE \
-            Swiftgram/ExteraKit/Sources/Extera{Config,InlineEngine,FeedFilters}.swift \
+            Swiftgram/ExteraKit/Sources/Extera{Config,InlineEngine,FeedFilters,AIEngine}.swift \
             Swiftgram/SGTranslate/Sources/SGTranslationRanges.swift \
             ci/tests/ExteraPortableTests.swift -o "$RUNNER_TEMP/extera-tests"
           "$RUNNER_TEMP/extera-tests"
+  javascriptcore:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Swiftgram/ExteraKit
+            Swiftgram/SGTranslate
+            ci
+      - name: Run Swift tests against Apple JavaScriptCore
+        run: python3 -c "from ci.extera_ci import run_exterakit_tests; run_exterakit_tests()"

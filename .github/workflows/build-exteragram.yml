@@ -22,7 +22,7 @@ on:
         default: "com.klanva.exteragram"
 
 concurrency:
-  group: exteragram-${{ github.workflow }}-${{ github.ref }}
+  group: exteragram-${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}
   cancel-in-progress: true
 
 jobs:

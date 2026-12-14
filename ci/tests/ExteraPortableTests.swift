@@ -60,6 +60,23 @@ func runPortableTests() {
     precondition(mapping.resolve(0..<100, allowFullText: true) == nil)
     precondition(SGTranslationRanges(source: "x", translated: "x x").resolve(0..<1, allowFullText: false) == nil)
     precondition(SGTranslationRanges(source: "x", translated: "extra").resolve(0..<1, allowFullText: false) == nil)
+    let history = (0..<215).map { ExteraAIMessage(role: "user", text: "test-\($0)", date: Date(timeIntervalSince1970: Double($0))) }
+    suite.set(try! JSONEncoder().encode(history), forKey: "exteragram.ai.history.v1")
+    let ai = ExteraAIEngine(defaults: suite)
+    precondition(ai.history.count == 15 && ai.hasOlderHistory)
+    ai.loadOlderHistory()
+    precondition(ai.history.count == 115)
+    ai.loadOlderHistory()
+    precondition(ai.history == history && !ai.hasOlderHistory)
+    ai.releaseOlderHistory()
+    precondition(ai.history.count == 15 && ai.hasOlderHistory)
+    let restored = ExteraAIEngine(defaults: suite)
+    restored.loadOlderHistory()
+    restored.loadOlderHistory()
+    precondition(restored.history == history)
+    restored.clearHistory()
+    let cleared = ExteraAIEngine(defaults: suite)
+    precondition(cleared.history.isEmpty && !cleared.hasOlderHistory)
     print("Portable exteraGram checks passed")
 }
 

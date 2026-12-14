@@ -1,4 +1,10 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(Combine)
+import Combine
+#endif
 
 public struct ExteraAIMessage: Identifiable, Codable, Equatable {
     public let id: String
@@ -16,29 +22,80 @@ public struct ExteraAIMessage: Identifiable, Codable, Equatable {
 
 /// Real exteraGram 13.2.2 AI Engine (direct to user's own API key — ZERO third-party relay):
 /// Supports Google Gemini, OpenAI / Responses API, Perplexity, and any OpenAI-compatible mirror.
-public final class ExteraAIEngine: ObservableObject {
+public final class ExteraAIEngine {
     public static let shared = ExteraAIEngine()
     private let historyKey = "exteragram.ai.history.v1"
+    private let pageKey = "exteragram.ai.history.pages"
+    private let pageSize = 100
+    private var pageCount = 0
+    private var loadedPages = 0
+    private var historyVersion = 0
 
-    @Published public var history: [ExteraAIMessage] = []
-    @Published public var isGenerating: Bool = false
-    @Published public var lastError: String?
+    #if canImport(Combine)
+    @Published
+    #endif
+    public private(set) var history: [ExteraAIMessage] = []
+    #if canImport(Combine)
+    @Published
+    #endif
+    public var isGenerating: Bool = false
+    #if canImport(Combine)
+    @Published
+    #endif
+    public var lastError: String?
+    public var hasOlderHistory: Bool { loadedPages < pageCount }
 
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: historyKey),
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        pageCount = defaults.integer(forKey: pageKey)
+        if let data = defaults.data(forKey: historyKey),
            let decoded = try? JSONDecoder().decode([ExteraAIMessage].self, from: data) {
-            self.history = Array(decoded.suffix(100))
+            history = decoded
+            if history.count > pageSize { saveHistory() }
         }
     }
 
     private func saveHistory() {
-        if history.count > 100 { history.removeFirst(history.count - 100) }
-        if let data = try? JSONEncoder().encode(history) {
-            UserDefaults.standard.set(data, forKey: historyKey)
+        // Archive completed batches, retaining a lightweight tail in memory.
+        // Older messages remain accessible and are never silently discarded.
+        var tail = history.dropFirst(loadedPages * pageSize)
+        while tail.count > pageSize {
+            guard let page = try? JSONEncoder().encode(Array(tail.prefix(pageSize))) else { return }
+            defaults.set(page, forKey: "\(pageKey).\(pageCount)")
+            pageCount += 1
+            defaults.set(pageCount, forKey: pageKey)
+            tail.removeFirst(pageSize)
         }
+        loadedPages = 0
+        if history.count != tail.count { history = Array(tail) }
+        if let data = try? JSONEncoder().encode(tail) { defaults.set(data, forKey: historyKey) }
+    }
+
+    public func loadOlderHistory() {
+        guard hasOlderHistory,
+              let data = defaults.data(forKey: "\(pageKey).\(pageCount - loadedPages - 1)"),
+              let page = try? JSONDecoder().decode([ExteraAIMessage].self, from: data),
+              page.count == pageSize else { return }
+        loadedPages += 1
+        history.insert(contentsOf: page, at: 0)
+    }
+
+    public func releaseOlderHistory() {
+        guard loadedPages > 0 else { return }
+        history.removeFirst(loadedPages * pageSize)
+        loadedPages = 0
     }
 
     public func clearHistory() {
+        historyVersion &+= 1
+        for index in 0..<pageCount {
+            defaults.removeObject(forKey: "\(pageKey).\(index)")
+        }
+        defaults.removeObject(forKey: pageKey)
+        pageCount = 0
+        loadedPages = 0
         history = []
         lastError = nil
         saveHistory()
@@ -51,6 +108,7 @@ public final class ExteraAIEngine: ObservableObject {
         appendToHistory: Bool = true
     ) async -> String? {
         guard !isGenerating else { return nil }
+        let version = historyVersion
         let prefs = ExteraConfigStore.shared.preferences
         let apiKey = prefs.aiApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty else {
@@ -92,6 +150,7 @@ public final class ExteraAIEngine: ObservableObject {
                     temperature: temperature
                 )
             }
+            guard version == historyVersion else { return nil }
             if appendToHistory {
                 history.append(ExteraAIMessage(role: "assistant", text: reply))
                 saveHistory()
@@ -184,3 +243,7 @@ public final class ExteraAIEngine: ObservableObject {
         return text
     }
 }
+
+#if canImport(Combine)
+extension ExteraAIEngine: ObservableObject {}
+#endif

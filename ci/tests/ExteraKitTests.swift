@@ -107,6 +107,20 @@ struct ExteraKitTestRunner {
         plugins.clearLogs()
         assertTrue(plugins.logs.isEmpty, "clear logs")
 
+        weak var released: ExteraJSPluginEngine?
+        do {
+            let temporary = ExteraJSPluginEngine(defaults: suite)
+            released = temporary
+            _ = await temporary.transformOutgoingText("/busy")
+        }
+        assertTrue(released == nil, "no retained plugin engine after evaluation")
+        let safeDefaults = UserDefaults(suiteName: "extera.safe.\(UUID().uuidString)")!
+        let safeStore = ExteraConfigStore(defaults: safeDefaults)
+        safeStore.preferences.pluginsSafeMode = true
+        let paused = ExteraJSPluginEngine(defaults: safeDefaults)
+        assertEq(await paused.transformOutgoingText("/shrug"), "/shrug", "safe mode leaves drafts untouched")
+        assertTrue(paused.logs.isEmpty, "no script evaluated in safe mode")
+
         // 5. Data Export & Deep Link Router
         let route = ExteraPushRelayBridge.parse(url: URL(string: "exteragram://chat?id=-100192837465&msg=42")!)
         assertEq(route, .openChat(peerId: -100192837465, messageId: 42), "deeplink chat")

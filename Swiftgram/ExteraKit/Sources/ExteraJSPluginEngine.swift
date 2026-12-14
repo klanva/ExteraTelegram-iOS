@@ -124,6 +124,7 @@ public final class ExteraJSPluginEngine: ObservableObject {
         guard sourceCode.utf8.count <= 65536 else { return failure("Максимальный размер — 64 КБ") }
         let meta = parseMeta(sourceCode)
         guard let id = meta["__id__"], Self.validId(id) else { return failure("Укажите уникальный __id__ без префикса extera.") }
+        guard plugins.filter({ !$0.isBuiltIn }).count < 32 else { return failure("Уже установлено 32 пользовательских плагина") }
         guard sourceCode.contains("onSendMessage") else { return failure("Нет функции onSendMessage") }
         // Function compiles the body without invoking it. No user source is evaluated here.
         let valid: Bool = await withCheckedContinuation { continuation in
@@ -259,16 +260,21 @@ public final class ExteraJSPluginEngine: ObservableObject {
         isRunning = true
         defer { isRunning = false }
         let version = revision
+        let deadline = ProcessInfo.processInfo.systemUptime + 5.0
         var current = text
         for plugin in plugins where plugin.isInstalled && plugin.isEnabled {
             guard !Task.isCancelled, version == revision, config.preferences.pluginsEnabled,
                   !config.preferences.pluginsSafeMode else { return text }
             let start = ProcessInfo.processInfo.systemUptime
+            guard start < deadline else {
+                appendLog(pluginId: "engine", message: "Обработка остановлена по времени", isError: true)
+                return text
+            }
             let output = await run(plugin, text: current)
             let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
             guard !Task.isCancelled, version == revision, config.preferences.pluginsEnabled,
                   !config.preferences.pluginsSafeMode else { return text }
-            guard let output, !output.isEmpty, output.utf16.count <= 32768 else {
+            guard let output, !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, output.utf16.count <= 32768 else {
                 appendLog(pluginId: plugin.id, message: "Ошибка, тайм-аут или неверный результат", isError: true, milliseconds: elapsed)
                 if !plugin.isBuiltIn { setEnabled(id: plugin.id, enabled: false) }
                 return text
