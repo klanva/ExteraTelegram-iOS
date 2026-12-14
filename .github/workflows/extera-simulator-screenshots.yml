@@ -1,0 +1,80 @@
+name: Capture exteraGram iOS simulator screenshots
+
+on:
+  push:
+    branches: [extera/simulator-screenshots]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extera-simulator-screenshots-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    name: iPhone 17 Pro simulator screenshot pass
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Checkout the Swiftgram fork
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select Xcode and Metal
+        shell: bash
+        run: |
+          set -euo pipefail
+          requested="$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
+          candidate="/Applications/Xcode_${requested}.app"
+          if [[ ! -d "$candidate" ]]; then
+            candidate="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          export DEVELOPER_DIR="${candidate}/Contents/Developer"
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun simctl list runtimes
+          # Preserve Apple Simulator runtimes, remove only unused SDKs outside Xcode.
+          sudo rm -rf "$HOME/Library/Android" /usr/local/share/dotnet ~/.dotnet
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          for _ in {1..60}; do
+            if xcrun metal --version; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Metal toolchain did not become available"
+          exit 1
+
+      - name: Install ccache
+        run: command -v ccache >/dev/null || brew install ccache
+
+      - name: Restore Bazel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: exteragram-screenshot-${{ github.run_id }}
+          restore-keys: |
+            exteragram-screenshot-
+            exteragram-bazel-macos-26-
+
+      - name: Build simulator app and capture fixture screens
+        run: |
+          python3 -u ci/extera_ci.py build \
+            --configuration debug_sim_arm64 \
+            --simulator-screenshots \
+            --bundle-id com.klanva.exteragram.screenshots \
+            --cache-dir "$HOME/telegram-bazel-cache"
+
+      - name: Upload screenshots and capture metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exteraGram-simulator-screenshots
+          path: artifacts/extera-screenshots/
+          if-no-files-found: warn
+          retention-days: 7

@@ -363,6 +363,15 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
         testIsLaunched = true
+        #if EXTERA_SCREENSHOT_CAPTURE && targetEnvironment(simulator)
+        if let controller = ExteraScreenshotHost.makeController(arguments: CommandLine.arguments) {
+            let screenshotWindow = UIWindow(frame: UIScreen.main.bounds)
+            screenshotWindow.rootViewController = controller
+            self.window = screenshotWindow
+            screenshotWindow.makeKeyAndVisible()
+            return true
+        }
+        #endif
         NSLog("[SG.Launch] didFinishLaunching") // MARK: Swiftgram
         
         let _ = voipTokenPromise.get().start(next: { token in

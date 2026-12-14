@@ -749,7 +749,22 @@ struct ExteraChatsSettingsView: View {
 // MARK: - Live Channel Feed (exteraGram Feed from Postbox)
 
 struct ExteraChannelFeedView: View {
-    let context: AccountContext
+    private let context: AccountContext?
+    private let screenshotPosts: [ExteraFeedPost]?
+
+    init(context: AccountContext) {
+        self.context = context
+        self.screenshotPosts = nil
+    }
+
+    #if EXTERA_SCREENSHOT_CAPTURE && targetEnvironment(simulator)
+    init(screenshotPosts: [ExteraFeedPost]) {
+        self.context = nil
+        self.screenshotPosts = screenshotPosts
+        self._posts = State(initialValue: screenshotPosts)
+        self._isLoading = State(initialValue: false)
+    }
+    #endif
     @Environment(\.sgNavigation) private var sgNav
     @State private var posts: [ExteraFeedPost] = []
     @State private var isLoading = true
@@ -830,6 +845,11 @@ struct ExteraChannelFeedView: View {
     }
 
     private func reload() {
+        guard let context else {
+            posts = screenshotPosts ?? []
+            isLoading = false
+            return
+        }
         isLoading = true
         let _ = (ExteraChannelFeedLoader.loadFeed(context: context)
         |> deliverOnMainQueue).start(next: { loaded in
@@ -839,6 +859,7 @@ struct ExteraChannelFeedView: View {
     }
 
     private func openPost(_ post: ExteraFeedPost) {
+        guard let context else { return }
         let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: post.peerId))
         |> deliverOnMainQueue).start(next: { peer in
             guard let peer,

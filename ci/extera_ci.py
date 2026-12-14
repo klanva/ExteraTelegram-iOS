@@ -213,7 +213,18 @@ def cmd_build(args: argparse.Namespace) -> int:
         ]
         if args.bazel_user_root:
             make_cmd.insert(3, f"--bazelUserRoot={args.bazel_user_root}")
+        if args.simulator_screenshots:
+            # Make.py's artifact exporter assumes a device IPA. Leave Bazel's
+            # simulator .app/.ipa untouched for simctl instead of repackaging it.
+            make_cmd = [arg for arg in make_cmd if not arg.startswith("--outputBuildArtifactsPath=")]
+            rc = REPO_ROOT / ".bazelrc"
+            with rc.open("a", encoding="utf-8") as file:
+                file.write("\nbuild --@build_bazel_rules_swift//swift:copt=-DEXTERA_SCREENSHOT_CAPTURE\n")
         run(make_cmd)
+
+        if args.simulator_screenshots:
+            run(["bash", "ci/extera_simulator_screenshots.sh", args.bundle_id])
+            return 0
 
         raw_ipa = artifacts_dir / "Swiftgram.ipa"
         if not raw_ipa.is_file():
@@ -248,6 +259,7 @@ def main() -> int:
     build_p = sub.add_parser("build", help="Build full Telegram-iOS 13.2.1 + exteraGram unsigned IPA.")
     build_p.add_argument("--bundle-id", default=os.environ.get("APP_BUNDLE_ID", "com.klanva.exteragram"))
     build_p.add_argument("--configuration", default="release_arm64")
+    build_p.add_argument("--simulator-screenshots", action="store_true")
     build_p.add_argument("--build-number", default=os.environ.get("GITHUB_RUN_NUMBER", "1322"))
     build_p.add_argument("--cache-dir", default=str(Path.home() / "telegram-bazel-cache"))
     build_p.add_argument("--bazel-user-root", default="/private/var/tmp/_bazel_exteragram")
@@ -255,6 +267,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "verify":
         return cmd_verify()
+    if args.simulator_screenshots and args.configuration != "debug_sim_arm64":
+        parser.error("--simulator-screenshots requires --configuration debug_sim_arm64")
     return cmd_build(args)
 
 
