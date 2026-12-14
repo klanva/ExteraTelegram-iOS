@@ -17,7 +17,7 @@ public struct ExteraPluginSettingItem: Identifiable, Equatable {
     public let defaultValue: String
 }
 
-public struct ExteraJSPlugin: Identifiable, Codable, Equatable {
+public struct ExteraJSPlugin: Identifiable, Codable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var description: String
@@ -202,13 +202,14 @@ public final class ExteraJSPluginEngine: ObservableObject {
     /// live inside one autorelease pool on the serial queue.
     private static func bundled(_ plugin: ExteraJSPlugin, text: String?, options: [String: String]) async -> String? {
         guard plugin.isBuiltIn else { return nil }
+        let source = plugin.sourceCode
         return await withCheckedContinuation { continuation in
             queue.async {
                 let result: String? = autoreleasepool {
                     guard let ctx = JSContext() else { return nil }
                     let read: @convention(block) (String, String) -> String = { key, fallback in options[key] ?? fallback }
                     ctx.setObject(read, forKeyedSubscript: "getSetting" as NSString)
-                    ctx.evaluateScript(plugin.sourceCode)
+                    ctx.evaluateScript(source)
                     guard ctx.exception == nil else { return nil }
                     if let text {
                         guard let hook = ctx.objectForKeyedSubscript("onSendMessage"),
