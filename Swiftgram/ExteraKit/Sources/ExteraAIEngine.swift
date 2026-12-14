@@ -70,7 +70,7 @@ public final class ExteraAIEngine {
         }
         loadedPages = 0
         if history.count != tail.count { history = Array(tail) }
-        if let data = try? JSONEncoder().encode(tail) { defaults.set(data, forKey: historyKey) }
+        if let data = try? JSONEncoder().encode(Array(tail)) { defaults.set(data, forKey: historyKey) }
     }
 
     public func loadOlderHistory() {
