@@ -2297,7 +2297,10 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             canViewStats = canViewReadStats(message: message, participantCount: infoSummaryData.participantCount, isMessageRead: isMessageRead, isPremium: isPremium, appConfig: appConfig)
         }
 
-        exteraAppendContextMenuActions(sgActions: &sgActions, message: message, chatPresentationInterfaceState: chatPresentationInterfaceState, controllerInteraction: controllerInteraction, interfaceInteraction: interfaceInteraction, context: context)
+        // Repeat uses exactly the native forward eligibility and album selection.
+        let canRepeat = data.messageActions.options.contains(.forward) && !isCopyProtected && data.canReply && !isReplyThreadHead
+        let repeatMessages = canRepeat ? (selectAll || isImage ? messages : [message]) : []
+        exteraAppendContextMenuActions(sgActions: &sgActions, message: message, repeatMessages: repeatMessages, chatPresentationInterfaceState: chatPresentationInterfaceState, controllerInteraction: controllerInteraction, interfaceInteraction: interfaceInteraction, context: context)
         sgInsertContextMenu(actions: &actions, sgActions: &sgActions, index: sgActionsIndex, chatPresentationInterfaceState: chatPresentationInterfaceState) // MARK: Swiftgram
         
         var reactionCount = 0

@@ -23,7 +23,7 @@ public struct ExteraInlineResult: Equatable {
     }
 }
 
-/// Faithful port of exteraGram 13.2.2 live input results:
+/// Local input results, with an offline (not live) currency table:
 /// - Math with trailing `=` and superscript powers (`2³`, `5²`, `10⁶`)
 /// - Currencies including TON & GRAM (`100 usd to rub`, `10 ton`)
 /// - Units (`25 c to f`, `10 km to mi`, `512 mb to gb`)
@@ -81,7 +81,9 @@ public struct ExteraInlineEngine {
               let srcRange = Range(match.range(at: 2), in: clean) else {
             return nil
         }
-        guard let amount = Double(String(clean[amtRange]).replacingOccurrences(of: ",", with: ".")) else { return nil }
+        let amountText = String(clean[amtRange]).replacingOccurrences(of: ",", with: ".")
+        guard let amount = Double(amountText), amount.isFinite,
+              amount > 0 || !amountText.contains(where: { $0 != "0" && $0 != "." }) else { return nil }
         let src = normalizeCurrency(String(clean[srcRange]))
         let dst: String
         if let dstRange = Range(match.range(at: 3), in: clean) {
@@ -89,16 +91,30 @@ public struct ExteraInlineEngine {
         } else {
             dst = (src == "RUB") ? "USD" : "RUB"
         }
-        guard let srcRate = ratesToRUB[src], let dstRate = ratesToRUB[dst], dstRate > 0 else { return nil }
-        let converted = (amount * srcRate) / dstRate
-        let formatted = formatNumber(converted)
+        guard let srcRate = ratesToRUB[src], srcRate.isFinite, srcRate > 0,
+              let dstRate = ratesToRUB[dst], dstRate.isFinite, dstRate > 0 else { return nil }
+        let converted = src == dst ? amount : (amount * srcRate) / dstRate
+        guard converted.isFinite, amount == 0 || converted > 0 else { return nil }
+        let formatted = "\(formatCurrencyAmount(converted, code: dst)) \(dst)"
+        // The chat and caption toolbars insert only insertText, never the subtitle.
+        let result = src == dst ? formatted : "≈ \(formatted) (офлайн-курс)"
         return ExteraInlineResult(
             kind: .currency,
-            displayTitle: "\(formatted) \(dst)",
-            subtitle: "\(formatNumber(amount)) \(src) → \(dst)",
-            insertText: "\(formatted) \(dst)",
+            displayTitle: result,
+            subtitle: "\(formatCurrencyAmount(amount, code: src)) \(src) → \(dst)",
+            insertText: result,
             symbolName: "banknote"
         )
+    }
+
+    private func formatCurrencyAmount(_ value: Double, code: String) -> String {
+        // A nonzero value smaller than the last displayed digit must not become "0".
+        if value > 0 && value < 1e-8 {
+            return String(format: "%.6g", locale: Locale(identifier: "en_US_POSIX"), value)
+                .replacingOccurrences(of: ".", with: ",")
+        }
+        let useExtraPrecision = value < 0.01 || ["BTC", "TON", "GRAM", "USDT"].contains(code)
+        return formatNumber(value, maximumFractionDigits: useExtraPrecision ? 8 : 2)
     }
 
     private func normalizeCurrency(_ raw: String) -> String {
@@ -284,7 +300,7 @@ public struct ExteraInlineEngine {
         )
     }
 
-    private func formatNumber(_ value: Double) -> String {
+    private func formatNumber(_ value: Double, maximumFractionDigits: Int = 2) -> String {
         if abs(value.rounded() - value) < 1e-9 && abs(value) < 1e15 {
             let nf = NumberFormatter()
             nf.numberStyle = .decimal
@@ -296,8 +312,8 @@ public struct ExteraInlineEngine {
         nf.numberStyle = .decimal
         nf.groupingSeparator = " "
         nf.decimalSeparator = ","
-        nf.maximumFractionDigits = 2
-        return nf.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
+        nf.maximumFractionDigits = maximumFractionDigits
+        return nf.string(from: NSNumber(value: value)) ?? String(format: "%.\(maximumFractionDigits)f", value)
     }
 }
 

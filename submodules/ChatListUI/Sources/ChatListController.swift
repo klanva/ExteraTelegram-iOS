@@ -2297,7 +2297,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                 self.storiesReady.set(.single(true))
             } else {
                 // MARK: Swiftgram
-                let hideStoriesSignal = sgSimpleSettingsBoolSignal(.hideStories, defaultValue: false)
+                let hideStoriesSignal = sgSimpleSettingsBoolSignal(.hideStories, defaultValue: true)
                 
                 self.storySubscriptionsDisposable = (combineLatest(self.context.engine.messages.storySubscriptions(isHidden: self.location == .chatList(groupId: .archive)), hideStoriesSignal)
                 |> deliverOnMainQueue).startStrict(next: { [weak self] rawStorySubscriptions, hideStories in
@@ -4192,14 +4192,6 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             
             let isPremium = peerView.peers[peerView.peerId]?.isPremium
             strongSelf.isPremium = isPremium ?? false
-            if let selfUser = peerView.peers[peerView.peerId] as? TelegramUser {
-                if let username = selfUser.addressName, !username.isEmpty {
-                    UserDefaults.standard.set(username, forKey: "extera_cachedUsername")
-                }
-                if let firstName = selfUser.firstName, !firstName.isEmpty {
-                    UserDefaults.standard.set(firstName, forKey: "extera_cachedFirstName")
-                }
-            }
             
             let (_, items) = countAndFilterItems
             var filterItems: [ChatListFilterTabEntry] = []
@@ -6973,6 +6965,46 @@ private func chatListHeaderOverflowInfo(strings: PresentationStrings) -> [AnyHas
     ]
 }
 
+enum ExteraChatListTitle {
+    static func mode(in defaults: UserDefaults) -> Int {
+        return defaults.object(forKey: "extera_titleTextMode") as? Int ?? 2
+    }
+
+    // nil means the localized Telegram title, resolved with the current presentation data.
+    static func text(mode: Int, username: String?, firstName: String?) -> String? {
+        switch mode {
+        case 1:
+            return "exteraGram"
+        case 2:
+            if let username, !username.isEmpty {
+                return username
+            }
+            return "exteraGram"
+        case 3:
+            if let firstName, !firstName.isEmpty {
+                return firstName
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    static var modeSignal: Signal<Int, NoError> {
+        return Signal<Int, NoError> { subscriber in
+            let observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: nil) { _ in
+                subscriber.putNext(ExteraChatListTitle.mode(in: .standard))
+            }
+            subscriber.putNext(ExteraChatListTitle.mode(in: .standard))
+            return ActionDisposable {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+        |> deliverOnMainQueue
+        |> distinctUntilChanged
+    }
+}
+
 private final class ChatListLocationContext {
     let context: AccountContext
     let location: ChatListControllerLocation
@@ -7055,7 +7087,7 @@ private final class ChatListLocationContext {
         })
         
         // MARK: Swiftgram
-        let hideStoriesSignal = sgSimpleSettingsBoolSignal(.hideStories, defaultValue: false)
+        let hideStoriesSignal = sgSimpleSettingsBoolSignal(.hideStories, defaultValue: true)
         //
         
         let passcode = context.sharedContext.accountManager.accessChallengeData()
@@ -7064,25 +7096,33 @@ private final class ChatListLocationContext {
             return (data.isLockable, false)
         }
         
-        let peerStatus: Signal<NetworkStatusTitle.Status?, NoError>
+        // The title and status must come from the same account, even after a
+        // username is removed or the user switches accounts.
+        typealias TitleInfo = (status: NetworkStatusTitle.Status?, text: String?)
+        let titleInfo: Signal<TitleInfo, NoError>
         switch self.location {
         case .chatList(.root):
-            peerStatus = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
-            |> map { peer -> NetworkStatusTitle.Status? in
+            titleInfo = combineLatest(queue: .mainQueue(),
+                context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)),
+                ExteraChatListTitle.modeSignal
+            )
+            |> map { peer, mode -> TitleInfo in
                 guard case let .user(user) = peer else {
-                    return nil
+                    return (nil, ExteraChatListTitle.text(mode: mode, username: nil, firstName: nil))
                 }
+                let status: NetworkStatusTitle.Status?
                 if let emojiStatus = user.emojiStatus {
-                    return .emoji(emojiStatus)
+                    status = .emoji(emojiStatus)
                 } else if user.isPremium {
-                    return .premium
+                    status = .premium
                 } else {
-                    return nil
+                    status = nil
                 }
+                return (status, ExteraChatListTitle.text(mode: mode, username: user.addressName, firstName: user.firstName))
             }
-            |> distinctUntilChanged
+            |> distinctUntilChanged(isEqual: { lhs, rhs in lhs == rhs })
         default:
-            peerStatus = .single(nil)
+            titleInfo = .single((nil, nil))
         }
         
         let networkState: Signal<AccountNetworkState, NoError>
@@ -7132,10 +7172,10 @@ private final class ChatListLocationContext {
                     passcode,
                     containerNode.currentItemState,
                     isReorderingTabs,
-                    peerStatus,
+                    titleInfo,
                     parentController.updatedPresentationData.1,
                     storyPostingAvailable
-                ).startStrict(next: { [weak self] hideStories, /* MARK: Swiftgram */ networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
+                ).startStrict(next: { [weak self] hideStories, /* MARK: Swiftgram */ networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, titleInfo, presentationData, storyPostingAvailable in
                     guard let self else {
                         return
                     }
@@ -7147,7 +7187,8 @@ private final class ChatListLocationContext {
                         passcode: passcode,
                         stateAndFilterId: stateAndFilterId,
                         isReorderingTabs: isReorderingTabs,
-                        peerStatus: peerStatus,
+                        peerStatus: titleInfo.status,
+                        accountTitle: titleInfo.text,
                         presentationData: presentationData,
                         storyPostingAvailable: storyPostingAvailable
                     )
@@ -7420,6 +7461,7 @@ private final class ChatListLocationContext {
         stateAndFilterId: (state: ChatListNodeState, filterId: Int32?),
         isReorderingTabs: Bool,
         peerStatus: NetworkStatusTitle.Status?,
+        accountTitle: String?,
         presentationData: PresentationData,
         storyPostingAvailable: Bool
     ) {
@@ -7427,25 +7469,7 @@ private final class ChatListLocationContext {
         switch location {
         case let .chatList(groupId):
             if groupId == .root {
-                let exteraTitleMode = UserDefaults.standard.object(forKey: "extera_titleTextMode") as? Int ?? 1
-                switch exteraTitleMode {
-                case 1:
-                    defaultTitle = "exteraGram"
-                case 2:
-                    if let cachedUsername = UserDefaults.standard.string(forKey: "extera_cachedUsername"), !cachedUsername.isEmpty {
-                        defaultTitle = cachedUsername
-                    } else {
-                        defaultTitle = "exteraGram"
-                    }
-                case 3:
-                    if let cachedFirstName = UserDefaults.standard.string(forKey: "extera_cachedFirstName"), !cachedFirstName.isEmpty {
-                        defaultTitle = cachedFirstName
-                    } else {
-                        defaultTitle = presentationData.strings.DialogList_Title
-                    }
-                default:
-                    defaultTitle = presentationData.strings.DialogList_Title
-                }
+                defaultTitle = accountTitle ?? presentationData.strings.DialogList_Title
             } else {
                 defaultTitle = presentationData.strings.ChatList_ArchivedChatsTitle
             }

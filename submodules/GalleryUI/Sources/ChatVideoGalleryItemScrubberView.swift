@@ -77,8 +77,21 @@ final class ChatVideoGalleryItemScrubberView: UIView {
     var updateScrubbingHandlePosition: (CGFloat) -> Void = { _ in }
     var seek: (Double) -> Void = { _ in }
     
-    /// VoiceOver: the scrubber is one adjustable element ("Playback position" = "0:30 of 1:05"); swiping up/down seeks
-    /// 15 seconds, as the gallery's seek buttons do. Only while it shows a duration.
+    // Read on each gesture. Imported preferences may contain a value outside the picker.
+    static var preferredSeekInterval: Double? {
+        guard let seconds = UserDefaults.standard.object(forKey: "extera_doubleTapSeekSec") as? Double else {
+            return nil
+        }
+        switch seconds {
+        case 5.0, 10.0, 15.0, 30.0:
+            return seconds
+        default:
+            return nil
+        }
+    }
+
+    /// VoiceOver: the scrubber is one adjustable element ("Playback position" = "0:30 of 1:05").
+    /// Swiping up/down uses the configured interval, or the original 10 seconds when unset.
     var accessibilityTitle: String?
     var accessibilityValueFormat: ((String, String) -> String)?
     
@@ -128,14 +141,14 @@ final class ChatVideoGalleryItemScrubberView: UIView {
     
     override func accessibilityIncrement() {
         if let status = self.playbackStatus {
-            let step = UserDefaults.standard.object(forKey: "extera_doubleTapSeekSec") as? Double ?? 10.0
+            let step = Self.preferredSeekInterval ?? 10.0
             self.seek(min(status.duration, status.timestamp + step))
         }
     }
     
     override func accessibilityDecrement() {
         if let status = self.playbackStatus {
-            let step = UserDefaults.standard.object(forKey: "extera_doubleTapSeekSec") as? Double ?? 10.0
+            let step = Self.preferredSeekInterval ?? 10.0
             self.seek(max(0.0, status.timestamp - step))
         }
     }

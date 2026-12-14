@@ -25,6 +25,32 @@ struct ExteraKitTestRunner {
         assertEq(inline.evaluate("25 c to f", prefs: prefs)?.insertText, "77 f", "units temp")
         assertTrue(inline.evaluate("100 usd to rub", prefs: prefs)?.insertText.contains("RUB") == true, "currency usd->rub")
         assertTrue(inline.evaluate("10 ton", prefs: prefs)?.insertText.contains("RUB") == true, "currency ton")
+        let rates = ExteraInlineEngine(ratesToRUB: ["RUB": 1, "USD": 4, "BTC": 10_000_000])
+        let quote = rates.evaluate("2,5 $ в ₽=", prefs: prefs)
+        assertEq(quote?.insertText, "≈ 10 RUB (офлайн-курс)", "currency marks offline rate in chat")
+        assertEq(quote?.displayTitle, quote?.insertText, "currency preview matches chat")
+        assertEq(rates.evaluate("1 rub to btc", prefs: prefs)?.insertText, "≈ 0,0000001 BTC (офлайн-курс)", "fractional BTC")
+        let tiny = rates.evaluate("0.00001 rub to btc", prefs: prefs)?.insertText
+        let tinyAmount = tiny?.split(separator: " ").dropFirst().first.flatMap { Double($0) }
+        assertEq(tinyAmount, 1e-12, "sub-satoshi amount never silently becomes zero")
+        assertEq(rates.evaluate("0 rub to usd", prefs: prefs)?.insertText, "≈ 0 USD (офлайн-курс)", "zero currency input")
+        assertEq(rates.evaluate("2 usd to usd", prefs: prefs)?.insertText, "2 USD", "identity needs no rate label")
+        var noCurrency = prefs
+        noCurrency.inlineCurrencyEnabled = false
+        assertTrue(rates.evaluate("5 usd", prefs: noCurrency) == nil, "currency preference off")
+        assertTrue(rates.evaluate("1 eur", prefs: prefs) == nil, "missing currency rate")
+        for invalidRate in [0.0, -1.0, Double.nan, Double.infinity] {
+            let invalid = ExteraInlineEngine(ratesToRUB: ["RUB": 1, "USD": invalidRate])
+            assertTrue(invalid.evaluate("1 usd", prefs: prefs) == nil, "reject invalid source rate")
+            assertTrue(invalid.evaluate("1 rub", prefs: prefs) == nil, "reject invalid destination rate")
+        }
+        let huge = String(repeating: "9", count: 400)
+        let zeros = String(repeating: "0", count: 400)
+        assertTrue(rates.evaluate("\(huge) usd", prefs: prefs) == nil, "currency input overflow")
+        assertTrue(rates.evaluate("0.\(zeros)1 rub", prefs: prefs) == nil, "currency input underflow")
+        let extreme = ExteraInlineEngine(ratesToRUB: ["RUB": 1, "USD": Double.greatestFiniteMagnitude])
+        assertTrue(extreme.evaluate("2 usd", prefs: prefs) == nil, "currency arithmetic overflow")
+        assertTrue(extreme.evaluate("0.00000000000000000001 rub", prefs: prefs) == nil, "currency arithmetic underflow")
         assertTrue(inline.evaluate("время япония", prefs: prefs)?.displayTitle.hasPrefix("Токио:") == true, "tz country")
 
         // 2. Text Tools (HEX, IPv4, Bot Referral, Zalgo, Exact Count)

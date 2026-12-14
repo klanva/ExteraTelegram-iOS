@@ -182,17 +182,24 @@ public func chatTextInputRemoveDateAttribute(_ state: ChatTextInputState, select
     }
 }
 
-/// The text the avatar context menu's Mention inserts for `peer`: `@username ` for a peer with a
-/// username, otherwise its name as a mention entity followed by a space; nil when it has neither.
-/// One definition for both paths — `chatTextInputAddMentionAttribute` (the legacy state transform) and
-/// the rich editor's insert through the node (`chatComposerInsertMention`).
-public func chatTextInputMentionText(peer: EnginePeer) -> NSAttributedString? {
+/// Shared by mention autocomplete and both rich and legacy avatar-menu inserts. Keep the
+/// punctuation outside the entity and keep the space after an inline bot's username unbroken.
+public func chatTextInputMentionText(peer: EnginePeer, mentionNext: Bool = false, defaults: UserDefaults = .standard) -> NSAttributedString? {
+    let useComma: Bool
+    if case let .user(user) = peer, user.botInfo != nil {
+        useComma = false
+    } else {
+        // Match ExteraPreferences even before the settings screen first mirrors its values.
+        useComma = defaults.object(forKey: "extera_addCommaAfterMention") as? Bool ?? true
+    }
+    let suffix = (useComma ? ", " : " ") + (mentionNext ? "@" : "")
+
     if let addressName = peer.addressName, !addressName.isEmpty {
-        return NSAttributedString(string: "@\(addressName) ")
+        return NSAttributedString(string: "@\(addressName)" + suffix)
     } else if !peer.compactDisplayTitle.isEmpty {
         let replacementText = NSMutableAttributedString()
         replacementText.append(NSAttributedString(string: peer.compactDisplayTitle, attributes: [ChatTextInputAttributes.textMention: ChatTextInputTextMentionAttribute(peerId: peer.id)]))
-        replacementText.append(NSAttributedString(string: " "))
+        replacementText.append(NSAttributedString(string: suffix))
         return replacementText
     } else {
         return nil

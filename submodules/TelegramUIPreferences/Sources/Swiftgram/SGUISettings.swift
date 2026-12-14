@@ -9,7 +9,7 @@ public struct SGUISettings: Equatable, Codable {
     public var sendWithReturnKey: Bool
     
     public static var `default`: SGUISettings {
-        return SGUISettings(hideStories: false, showProfileId: true, warnOnStoriesOpen: false, sendWithReturnKey: false)
+        return SGUISettings(hideStories: true, showProfileId: false, warnOnStoriesOpen: false, sendWithReturnKey: false)
     }
     
     public init(hideStories: Bool, showProfileId: Bool, warnOnStoriesOpen: Bool, sendWithReturnKey: Bool) {
@@ -22,10 +22,20 @@ public struct SGUISettings: Equatable, Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StringCodingKey.self)
 
-        self.hideStories = (try container.decode(Int32.self, forKey: "hideStories")) != 0
-        self.showProfileId = (try container.decode(Int32.self, forKey: "showProfileId")) != 0
-        self.warnOnStoriesOpen = (try container.decode(Int32.self, forKey: "warnOnStoriesOpen")) != 0
-        self.sendWithReturnKey = (try container.decode(Int32.self, forKey: "sendWithReturnKey")) != 0
+        // A missing flag in an older record must not discard the other saved choices.
+        self = .default
+        if let value = try container.decodeIfPresent(Int32.self, forKey: "hideStories") {
+            self.hideStories = value != 0
+        }
+        if let value = try container.decodeIfPresent(Int32.self, forKey: "showProfileId") {
+            self.showProfileId = value != 0
+        }
+        if let value = try container.decodeIfPresent(Int32.self, forKey: "warnOnStoriesOpen") {
+            self.warnOnStoriesOpen = value != 0
+        }
+        if let value = try container.decodeIfPresent(Int32.self, forKey: "sendWithReturnKey") {
+            self.sendWithReturnKey = value != 0
+        }
     }
     
     public func encode(to encoder: Encoder) throws {

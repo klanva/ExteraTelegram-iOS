@@ -337,7 +337,7 @@ public class SGSimpleSettings {
         Keys.tabBarSearchEnabled.rawValue: true,
         Keys.hideStories.rawValue: true,
         Keys.warnOnStoriesOpen.rawValue: false,
-        Keys.showProfileId.rawValue: true,
+        Keys.showProfileId.rawValue: false,
         Keys.sendWithReturnKey.rawValue: false,
         Keys.videoControlsInFooter.rawValue: false,
         Keys.combinedMediaViewer.rawValue: false,

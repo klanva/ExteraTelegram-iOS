@@ -2014,6 +2014,17 @@ extension ChatControllerImpl {
                             strongSelf.forwardMessagesToCloud(messageIds: forwardMessageIds, removeNames: true, openCloud: true)
                         case "forwardMessagesToCloud":
                             strongSelf.forwardMessagesToCloud(messageIds: forwardMessageIds, removeNames: false, openCloud: false)
+                        case exteraRepeatInCurrentChatMode:
+                            // Recheck the live composer on tap. The native Send path retains topic,
+                            // slow-mode and payment checks; no peer picker or automatic send.
+                            guard let preview = exteraRepeatPreview(messages: messages, state: strongSelf.presentationInterfaceState) else {
+                                return
+                            }
+                            strongSelf.updateChatPresentationInterfaceState(animated: false, interactive: true, {
+                                $0.updatedInterfaceState({ _ in preview }).updatedSearch(nil)
+                            })
+                            strongSelf.updateItemNodesSearchTextHighlightStates()
+                            strongSelf.searchResultsController = nil
                         case "forwardMessagesWithNoNames":
                             strongSelf.forwardMessages(forceHideNames: true, messageIds: forwardMessageIds, options: ChatInterfaceForwardOptionsState(hideNames: true, hideCaptions: false, unhideNamesOnCaptionChange: false))
                         default:

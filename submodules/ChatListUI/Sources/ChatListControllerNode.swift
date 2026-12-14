@@ -1185,6 +1185,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
     private let animationCache: AnimationCache
     private let animationRenderer: MultiAnimationRenderer
     
+    private var exteraTabCounterMode = 2
+    private var exteraTabCounterObserver: NSObjectProtocol?
+
     let mainContainerNode: ChatListContainerNode
     
     var effectiveContainerNode: ChatListContainerNode {
@@ -1383,6 +1386,24 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
         inlineContentPanRecognizer.cancelsTouchesInView = true
         self.inlineContentPanRecognizer = inlineContentPanRecognizer
         self.view.addGestureRecognizer(inlineContentPanRecognizer)
+
+        if case .chatList(.root) = self.location {
+            let readCounterMode = { UserDefaults.standard.object(forKey: "extera_tabCounterMode") as? Int ?? 2 }
+            self.exteraTabCounterMode = readCounterMode()
+            self.exteraTabCounterObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                let mode = readCounterMode()
+                guard mode != self.exteraTabCounterMode else { return }
+                self.exteraTabCounterMode = mode
+                self.controller?.requestLayout(transition: .immediate)
+            }
+        }
+    }
+
+    deinit {
+        if let observer = self.exteraTabCounterObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
     
     override func didLoad() {
@@ -1630,7 +1651,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                         case let .filter(idValue, text, unread):
                             id = AnyHashable(idValue)
                             title = HorizontalTabsComponent.Tab.Title(text: text.text, entities: text.entities, enableAnimations: text.enableAnimations)
-                            if unread.value != 0 {
+                            // Apply the same folder counter policy to the badge and its VoiceOver value.
+                            let hideBadge = self.exteraTabCounterMode == 2 || (self.exteraTabCounterMode == 1 && !unread.hasUnmuted)
+                            if unread.value != 0 && !hideBadge {
                                 badge = HorizontalTabsComponent.Tab.Badge(
                                     title: "\(unread.value)",
                                     isAccent: unread.hasUnmuted

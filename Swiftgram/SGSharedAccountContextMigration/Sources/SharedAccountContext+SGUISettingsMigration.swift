@@ -28,8 +28,13 @@ extension SharedAccountContextImpl {
         let _ = (sgPreferences
         |> take(1)
         |> deliverOnMainQueue).start(next: { view in
-            let sgSettings: SGUISettings = view?.get(SGUISettings.self) ?? .default
             let sgDefaults = UserDefaults.standard
+            // No legacy record means a fresh installation. Leave the registered
+            // defaults in effect rather than persisting them as user choices.
+            guard let sgSettings = view?.get(SGUISettings.self) else {
+                sgDefaults.set(true, forKey: sgMigrationKey)
+                return
+            }
             let sgDomainName = sgBaseBundleIdentifier()
             let sgDomain = sgDefaults.persistentDomain(forName: sgDomainName) ?? [:]
             if sgDomain[SGSimpleSettings.Keys.hideStories.rawValue] == nil {

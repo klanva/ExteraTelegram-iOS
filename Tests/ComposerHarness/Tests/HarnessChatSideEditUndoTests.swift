@@ -245,8 +245,8 @@ final class HarnessChatSideEditUndoTests: XCTestCase {
 
     func testContextMenuMentionIsOneUndoableStep() throws {
         let peer = EnginePeer(HarnessPanelHost.chatPeer)
-        let title = peer.compactDisplayTitle
-        try self.assertOneUndoableStep(start: "Hi", typed: " ", expected: "Hi " + title + " ",
+        let mention = try XCTUnwrap(chatTextInputMentionText(peer: peer)).string
+        try self.assertOneUndoableStep(start: "Hi", typed: " ", expected: "Hi " + mention,
                                        edit: HarnessChatInserts.contextMenuMention(peer),
                                        landed: Self.hasMention)
     }

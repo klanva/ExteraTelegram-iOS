@@ -158,7 +158,8 @@ final class HarnessChatInsertStructureTests: XCTestCase {
         HarnessChatInserts.contextMenuMention(peer)(driver.host)
         driver.settle(0.3)
         let model = FuzzModel.normalized(driver.model())
-        XCTAssertTrue(model.plainText.hasSuffix(peer.compactDisplayTitle + " "), "precondition: the mention did not land: \(HarnessP16.describe(model))")
+        let mention = try XCTUnwrap(chatTextInputMentionText(peer: peer)).string
+        XCTAssertTrue(model.plainText.hasSuffix(mention), "precondition: the mention did not land: \(HarnessP16.describe(model))")
         guard case let .paragraph(first)? = model.blocks.first else {
             return XCTFail("no first paragraph: \(HarnessP16.describe(model))")
         }
@@ -204,7 +205,8 @@ final class HarnessChatInsertStructureTests: XCTestCase {
         HarnessChatInserts.contextMenuMention(peer)(driver.host)
         driver.settle(0.3)
         let model = FuzzModel.normalized(driver.model())
-        XCTAssertTrue(model.plainText.hasSuffix(peer.compactDisplayTitle + " "), "the mention did not land with the editor unfocused: \(HarnessP16.describe(model))")
+        let mention = try XCTUnwrap(chatTextInputMentionText(peer: peer)).string
+        XCTAssertTrue(model.plainText.hasSuffix(mention), "the mention did not land with the editor unfocused: \(HarnessP16.describe(model))")
         guard case let .paragraph(first)? = model.blocks.first else {
             return XCTFail("no first paragraph: \(HarnessP16.describe(model))")
         }

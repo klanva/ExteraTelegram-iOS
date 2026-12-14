@@ -6,7 +6,6 @@ import Display
 import TelegramPresentationData
 import TelegramUIPreferences
 import MergeLists
-import TextFormat
 import AccountContext
 import LocalizedPeerData
 import ItemListUI
@@ -159,20 +158,11 @@ final class MentionChatInputContextPanelNode: ChatInputContextPanelNode {
                                 }
                             }
                             
-                            if let range = mentionQueryRange {
-                                if let addressName = peer.addressName, !addressName.isEmpty {
-                                    return (textInputState.replacingFlatRange(range, with: addressName + (mentionNext ? " @" : " ")), inputMode) // MARK: Swiftgram
-                                } else if !peer.compactDisplayTitle.isEmpty {
-                                    let replacementText = NSMutableAttributedString()
-                                    replacementText.append(NSAttributedString(string: peer.compactDisplayTitle, attributes: [ChatTextInputAttributes.textMention: ChatTextInputTextMentionAttribute(peerId: peer.id)]))
-                                    // MARK: Swiftgram
-                                    replacementText.append(NSAttributedString(string: mentionNext ? " @" : " "))
-
-                                    // The widened range eats the leading "@" as well as the query.
-                                    let updatedRange = NSRange(location: range.location - 1, length: range.length + 1)
-
-                                    return (textInputState.replacingFlatRange(updatedRange, with: replacementText), inputMode)
-                                }
+                            if let range = mentionQueryRange, range.location > 0,
+                               let replacement = chatTextInputMentionText(peer: peer, mentionNext: mentionNext) {
+                                // The query excludes "@"; the shared formatter supplies it for usernames.
+                                let fullRange = NSRange(location: range.location - 1, length: range.length + 1)
+                                return (textInputState.replacingFlatRange(fullRange, with: replacement), inputMode)
                             }
                             return (textInputState, inputMode)
                         }

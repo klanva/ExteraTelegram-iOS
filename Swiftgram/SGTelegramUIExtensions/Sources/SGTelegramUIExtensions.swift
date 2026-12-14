@@ -17,6 +17,7 @@ import TelegramCore
 import TelegramPresentationData
 import UIKit
 import ChatControllerInteraction
+import ChatInterfaceState
 import ChatPresentationInterfaceState
 
 func sgHandleInternalUrlRoute(context: AccountContext, parsedUrl: URL, navigationController: NavigationController?) -> Bool {
@@ -193,9 +194,45 @@ func sgMakeSelectFromUserContextMenuAction(context: AccountContext, chatPresenta
     }))
 }
 
+let exteraRepeatInCurrentChatMode = "exteraRepeatInCurrentChat"
+
+func exteraRepeatPreview(messages: [EngineRawMessage], state: ChatPresentationInterfaceState) -> ChatInterfaceState? {
+    guard let peerId = state.chatLocation.peerId, peerId != state.accountPeerId,
+          !state.isNotAccessible, !state.peerIsBlocked, !state.copyProtectionEnabled,
+          state.inputTextPanelState.mediaRecordingState == nil,
+          canReplyInChat(state, accountPeerId: state.accountPeerId), canSendMessagesToChat(state) else {
+        return nil
+    }
+    switch state.subject {
+    case nil, .message:
+        break
+    default:
+        return nil
+    }
+    if let channel = state.renderedPeer?.peer as? TelegramChannel {
+        if case .broadcast = channel.info {
+            return nil
+        }
+        if channel.isMonoForum || (channel.isForum && state.chatLocation.threadId == nil) {
+            return nil
+        }
+    }
+    for message in messages {
+        if let threadId = state.chatLocation.threadId, message.threadId != threadId {
+            return nil
+        }
+        if message.isCopyProtected() || message.containsSecretMedia || message.adAttribute != nil ||
+           message.media.contains(where: { ($0 as? TelegramMediaMap)?.liveBroadcastingTimeout != nil }) {
+            return nil
+        }
+    }
+    return state.interfaceState.withStagedRepeat(messages.map(\.id), in: peerId)
+}
+
 func exteraAppendContextMenuActions(
     sgActions: inout [ContextMenuItem],
     message: EngineRawMessage,
+    repeatMessages: [EngineRawMessage],
     chatPresentationInterfaceState: ChatPresentationInterfaceState,
     controllerInteraction: ChatControllerInteraction,
     interfaceInteraction: ChatPanelInterfaceInteraction,
@@ -250,11 +287,11 @@ func exteraAppendContextMenuActions(
         })))
     }
 
-    if prefs.showRepeatAction {
+    if prefs.showRepeatAction, !repeatMessages.isEmpty, exteraRepeatPreview(messages: repeatMessages, state: chatPresentationInterfaceState) != nil {
         sgActions.append(.action(ContextMenuActionItem(text: "Повторить", icon: { theme in
             return generateTintedImage(image: UIImage(systemName: "arrow.2.squarepath"), color: theme.actionSheet.primaryTextColor)
         }, action: { _, f in
-            interfaceInteraction.forwardMessages([message], "forwardMessagesWithNoNames")
+            interfaceInteraction.forwardMessages(repeatMessages, exteraRepeatInCurrentChatMode)
             f(.dismissWithoutContent)
         })))
     }

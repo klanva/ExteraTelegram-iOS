@@ -33,6 +33,7 @@ swift_library(
     ]),
     deps = [
         ":ChatInterfaceState",
+        "//submodules/AccountContext:AccountContext",
         "//submodules/TelegramCore:TelegramCore",
     ],
 )
