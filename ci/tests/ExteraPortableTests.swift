@@ -52,6 +52,14 @@ func runPortableTests() {
     precondition(news.matches(11, unread: false, unreadOnly: false))
     precondition(!news.matches(11, unread: false, unreadOnly: true))
     precondition(!news.matches(13, unread: true, unreadOnly: true))
+    let mapping = SGTranslationRanges(source: "👋 hello @friend", translated: "👋 привет @friend")
+    precondition(mapping.resolve(9..<16, allowFullText: false) == 10..<17)
+    precondition(mapping.resolve(0..<16, allowFullText: true) == 0..<17)
+    precondition(mapping.resolve(0..<16, allowFullText: false) == nil)
+    precondition(mapping.resolve(1..<3, allowFullText: true) == nil)
+    precondition(mapping.resolve(0..<100, allowFullText: true) == nil)
+    precondition(SGTranslationRanges(source: "x", translated: "x x").resolve(0..<1, allowFullText: false) == nil)
+    precondition(SGTranslationRanges(source: "x", translated: "extra").resolve(0..<1, allowFullText: false) == nil)
     print("Portable exteraGram checks passed")
 }
 

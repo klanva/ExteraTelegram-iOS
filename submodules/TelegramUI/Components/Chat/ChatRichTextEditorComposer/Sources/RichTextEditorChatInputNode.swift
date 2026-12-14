@@ -79,6 +79,8 @@ public final class RichTextEditorChatInputNode: ASDisplayNode, ChatRichTextInput
     /// ONLY on a genuine text edit — see the gating in `didLoad`. The legacy backend reports this via the
     /// `chatInputTextNode(shouldChangeTextIn:)` delegate, which this engine never calls; this is its replacement.
     public var onTypingActivity: (() -> Void)?
+    /// A user appended a single space after "=". Never invoked by draft restoration or cursor moves.
+    public var onExpressionSpace: ((String) -> String?)?
 
     /// fileId → the file-bearing custom-emoji attribute, harvested from each `attributedText` /
     /// `setInputContent` push. The editor hosts inline emoji by their `EmojiRef` fileId STRING only
@@ -337,6 +339,16 @@ public final class RichTextEditorChatInputNode: ASDisplayNode, ChatRichTextInput
             let currentText = self.text
             if !self.isApplyingProgrammaticContent && currentText != self.lastTypingActivityText {
                 self.onTypingActivity?()
+                if currentText.hasSuffix("= "), self.lastTypingActivityText == currentText.dropLast(),
+                   self.selectedRange == NSRange(location: currentText.utf16.count, length: 0),
+                   let result = self.onExpressionSpace?(self.lastTypingActivityText), !result.isEmpty {
+                    // Let the editor finish applying the space before making an undoable insertion.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.isInputFirstResponder, self.text == currentText,
+                              self.selectedRange == NSRange(location: currentText.utf16.count, length: 0) else { return }
+                        _ = self.insertTextOnUsersBehalf(NSAttributedString(string: result))
+                    }
+                }
             }
             self.lastTypingActivityText = currentText
             self.storedDelegate?.chatInputTextNodeDidUpdateText()

@@ -1,3 +1,4 @@
+import Foundation
 import SGGTranslate
 import SGLogging
 import SGSimpleSettings
@@ -65,6 +66,34 @@ func sgTranslationDebugFallback(backend: SGSimpleSettings.TranslationBackend, in
     sgTranslationDebugLog("[\(backend.rawValue)] attempting GTranslate fallback for \(inputLength) chars\(sgTranslationDebugLanguages(fromLang: fromLang, toLang: toLang))")
 }
 
+private func sgRestoreTranslationStyles(source: String, translated: String, entities: [MessageTextEntity], generated: [MessageTextEntity] = []) -> [MessageTextEntity] {
+    guard !entities.isEmpty, !translated.isEmpty else { return generated }
+    var result = generated
+    let mapping = SGTranslationRanges(source: source, translated: translated)
+    for entity in entities {
+        let full: Bool
+        switch entity.type {
+        case .Bold, .Italic, .Underline, .Strikethrough, .BlockQuote, .Spoiler:
+            full = true
+        case .Code, .Pre, .CustomEmoji, .TextUrl, .TextMention, .Mention, .Url, .Hashtag, .Email:
+            full = false
+        default:
+            continue
+        }
+        var range = mapping.resolve(entity.range, allowFullText: full)
+        if entity.type == .Spoiler && range == nil {
+            // A changed spoiler cannot safely be revealed as ordinary text.
+            range = 0..<translated.utf16.count
+        }
+        guard let range else { continue }
+        let mapped = MessageTextEntity(range: range, type: entity.type)
+        if !result.contains(mapped) && (full || !generated.contains(where: { $0.range.overlaps(range) })) {
+            result.append(mapped)
+        }
+    }
+    return result.sorted { $0.range.lowerBound == $1.range.lowerBound ? $0.range.upperBound > $1.range.upperBound : $0.range.lowerBound < $1.range.lowerBound }
+}
+
 func sgYandexTranslate(text: String, fromLang: String? = nil, toLang: String) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
     return yandexTranslate(text, toLang)
     |> map { translatedText in
@@ -79,9 +108,12 @@ func sgYandexTranslate(text: String, fromLang: String? = nil, toLang: String) ->
 }
 
 func sgYandexTranslate(texts: [(String, [MessageTextEntity])], toLang: String) -> Signal<[(String, [MessageTextEntity])], TranslationError> {
-    return combineLatest(texts.map { text, _ in
+    return combineLatest(texts.map { text, entities in
         sgYandexTranslate(text: text, toLang: toLang)
-        |> map { $0 ?? ("", []) }
+        |> map { result -> (String, [MessageTextEntity]) in
+            guard let result else { return (text, entities) }
+            return (result.0, sgRestoreTranslationStyles(source: text, translated: result.0, entities: entities, generated: result.1))
+        }
     })
 }
 
@@ -97,13 +129,15 @@ func sgGTranslate(text: String, fromLang: String? = nil, toLang: String) -> Sign
     }
 }
 
-func sgWrappedTranslateSingle(text: String, toLang: String, `default`: Signal<(String, [MessageTextEntity])?, TranslationError>) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
+func sgWrappedTranslateSingle(text: String, entities: [MessageTextEntity] = [], toLang: String, `default`: Signal<(String, [MessageTextEntity])?, TranslationError>) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
     let backend = SGSimpleSettings.shared.translationBackendEnum
     switch backend {
-    case .yandex:
-        return sgYandexTranslate(text: text, toLang: toLang)
-    case .gtranslate:
-        return sgGTranslate(text: text, toLang: toLang)
+    case .yandex, .gtranslate:
+        let signal = backend == .yandex ? sgYandexTranslate(text: text, toLang: toLang) : sgGTranslate(text: text, toLang: toLang)
+        return signal |> map { result -> (String, [MessageTextEntity])? in
+            guard let result else { return nil }
+            return (result.0, sgRestoreTranslationStyles(source: text, translated: result.0, entities: entities, generated: result.1))
+        }
     case .system:
         guard let engineExperimentalInternalTranslationService else {
             sgTranslationDebugError(backend: backend, inputLength: text.count, fromLang: nil, toLang: toLang, error: "unavailable")
@@ -139,9 +173,12 @@ func sgWrappedTranslateSingle(text: String, toLang: String, `default`: Signal<(S
 }
 
 func sgGTranslate(texts: [(String, [MessageTextEntity])], toLang: String) -> Signal<[(String, [MessageTextEntity])], TranslationError> {
-    return combineLatest(texts.map { text, _ in
+    return combineLatest(texts.map { text, entities in
         sgGTranslate(text: text, toLang: toLang)
-        |> map { $0 ?? ("", []) }
+        |> map { result -> (String, [MessageTextEntity]) in
+            guard let result else { return (text, entities) }
+            return (result.0, sgRestoreTranslationStyles(source: text, translated: result.0, entities: entities, generated: result.1))
+        }
     })
 }
 
@@ -205,7 +242,10 @@ func _internal_translateMessagesViaText(account: Account, messagesDict: [EngineM
                 }
                 return account.postbox.transaction { transaction in
                     transaction.updateMessage(messageId, update: { currentMessage in
-                        let entities = translated.1.isEmpty ? generateEntitiesFunction(translated.0) : translated.1
+                        guard currentMessage.text == text else { return .skip }
+                        let original = currentMessage.attributes.compactMap { ($0 as? TextEntitiesMessageAttribute)?.entities }.first ?? []
+                        let generated = translated.1.isEmpty ? generateEntitiesFunction(translated.0) : translated.1
+                        let entities = sgRestoreTranslationStyles(source: text, translated: translated.0, entities: original, generated: generated)
                         let updatedAttribute = TranslationMessageAttribute(text: translated.0, entities: entities, toLang: toLang)
                         let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
                         var attributes = currentMessage.attributes.filter { !($0 is TranslationMessageAttribute) }

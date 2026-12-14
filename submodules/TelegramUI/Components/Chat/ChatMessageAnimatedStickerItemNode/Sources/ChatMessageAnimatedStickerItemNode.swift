@@ -521,7 +521,15 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
         }
         
         self.setupNode(item: item)
-        
+        if self.telegramFile != nil && self.telegramDice == nil && self.emojiFile == nil {
+            let shape = UserDefaults.standard.object(forKey: "extera_stickerShape") as? Int ?? 1
+            let radius: CGFloat = shape == 0 ? 0 : (shape == 2 ? 20 : 12)
+            self.imageNode.cornerRadius = radius
+            self.imageNode.clipsToBounds = radius > 0
+            self.animationNode?.cornerRadius = radius
+            self.animationNode?.clipsToBounds = radius > 0
+        }
+
         if let telegramDice = self.telegramDice, let diceNode = self.animationNode as? SlotMachineAnimationNode {
             if let value = telegramDice.value {
                 diceNode.setState(value == 0 ? .rolling : .value(value, true))

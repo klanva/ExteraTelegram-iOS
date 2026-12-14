@@ -191,6 +191,12 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
                 if emptyColor == nil && data == nil {
                     return .single(nil)
                 }
+                let cornerSetting = UserDefaults.standard.object(forKey: "extera_avatarCorners") as? Double ?? 28
+                let unified = UserDefaults.standard.object(forKey: "extera_singleCornerRadius") as? Bool ?? true
+                let ratio: CGFloat = clipStyle == .roundedRect && !unified ? 0.25 : CGFloat(min(28, max(0, cornerSetting))) / 56
+                let rect = CGRect(origin: .zero, size: displayDimensions).insetBy(dx: inset, dy: inset)
+                let radius = min(rect.width, rect.height) * ratio
+                let useCircleMask = clipStyle == .round && ratio == 0.5 && displayDimensions.width == 60.0
                 let roundedImage = generateImage(displayDimensions, contextGenerator: { size, context -> Void in
                     if let (data, dataType) = data {
                         if let imageSource = CGImageSourceCreateWithData(data as CFData, nil), var dataImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
@@ -200,14 +206,11 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
                             switch clipStyle {
                             case .none:
                                 break
-                            case .round:
-                                if displayDimensions.width != 60.0 {
-                                    context.addEllipse(in: CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
+                            case .round, .roundedRect:
+                                if !useCircleMask {
+                                    context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
                                     context.clip()
                                 }
-                            case .roundedRect:
-                                context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: displayDimensions.width, height: displayDimensions.height).insetBy(dx: inset, dy: inset), cornerRadius: floor(displayDimensions.width * 0.25)).cgPath)
-                                context.clip()
                             case .bubble:
                                 let rect = CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset)
                                 context.translateBy(x: rect.midX, y: rect.midY)
@@ -263,7 +266,7 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
                             case .none:
                                 break
                             case .round:
-                                if displayDimensions.width == 60.0 {
+                                if useCircleMask {
                                     context.setBlendMode(.destinationOut)
                                     context.draw(roundCorners.cgImage!, in: CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
                                 }
@@ -279,11 +282,9 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
                                 switch clipStyle {
                                 case .none:
                                     context.fill(CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
-                                case .round:
-                                    context.fillEllipse(in: CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
-                                case .roundedRect:
+                                case .round, .roundedRect:
                                     context.beginPath()
-                                    context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: displayDimensions.width, height: displayDimensions.height).insetBy(dx: inset, dy: inset), cornerRadius: floor(displayDimensions.width * 0.25)).cgPath)
+                                    context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
                                     context.fillPath()
                                 case .bubble:
                                     let rect = CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset)
@@ -305,11 +306,9 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
                         switch clipStyle {
                         case .none:
                             context.fill(CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
-                        case .round:
-                            context.fillEllipse(in: CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
-                        case .roundedRect:
+                        case .round, .roundedRect:
                             context.beginPath()
-                            context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: displayDimensions.width, height: displayDimensions.height).insetBy(dx: inset, dy: inset), cornerRadius: floor(displayDimensions.width * 0.25)).cgPath)
+                            context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
                             context.fillPath()
                         case .bubble:
                             let rect = CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset)
@@ -353,11 +352,9 @@ public func peerAvatarImage(postbox: Postbox, peerReference: PeerReference?, aut
                             switch clipStyle {
                             case .none:
                                 context.fill(CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
-                            case .round:
-                                context.fillEllipse(in: CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset))
-                            case .roundedRect:
+                            case .round, .roundedRect:
                                 context.beginPath()
-                                context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: displayDimensions.width, height: displayDimensions.height).insetBy(dx: inset, dy: inset), cornerRadius: floor(displayDimensions.width * 0.25)).cgPath)
+                                context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
                                 context.fillPath()
                             case .bubble:
                                 let rect = CGRect(origin: CGPoint(), size: displayDimensions).insetBy(dx: inset, dy: inset)

@@ -15,6 +15,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             Swiftgram/ExteraKit
+            Swiftgram/SGTranslate
             ci/tests
       - name: Parse ExteraKit and run portable regression checks
         run: |
@@ -22,5 +23,6 @@ jobs:
           swiftc -frontend -parse Swiftgram/ExteraKit/Sources/*.swift
           swiftc -parse-as-library -warnings-as-errors -D EXTERA_PORTABLE \
             Swiftgram/ExteraKit/Sources/Extera{Config,InlineEngine,FeedFilters}.swift \
+            Swiftgram/SGTranslate/Sources/SGTranslationRanges.swift \
             ci/tests/ExteraPortableTests.swift -o "$RUNNER_TEMP/extera-tests"
           "$RUNNER_TEMP/extera-tests"
