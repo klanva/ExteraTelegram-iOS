@@ -17,6 +17,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXTERAKIT_CORE_SOURCES = [
     "Swiftgram/ExteraKit/Sources/ExteraConfig.swift",
+    "Swiftgram/ExteraKit/Sources/ExteraFeedFilters.swift",
     "Swiftgram/ExteraKit/Sources/ExteraInlineEngine.swift",
     "Swiftgram/ExteraKit/Sources/ExteraTextTools.swift",
     "Swiftgram/ExteraKit/Sources/ExteraPillStackEngine.swift",

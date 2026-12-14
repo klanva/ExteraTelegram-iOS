@@ -23,13 +23,13 @@ public enum ExteraScreenshotHost {
         let ready = FileManager.default.temporaryDirectory.appendingPathComponent("extera-screenshot-ready")
         try? FileManager.default.removeItem(at: ready)
 
-        return UIHostingController(rootView: NavigationStack {
+        return UIHostingController(rootView: NavigationView {
             content(page)
                 .navigationTitle(page.title)
                 .onAppear {
                     try? page.rawValue.write(to: ready, atomically: true, encoding: .utf8)
                 }
-        })
+        }.navigationViewStyle(.stack))
     }
 
     private enum Page: String {
@@ -83,7 +83,7 @@ public enum ExteraScreenshotHost {
                 id: "screenshot-\(index)", peerId: peerId, messageId: id,
                 channelTitle: item.0, channelUsername: nil, text: item.1,
                 timestamp: 1_797_250_800 - Int32(index * 7200), viewCount: item.2,
-                forwardCount: item.3, hasMedia: index == 1
+                forwardCount: item.3, hasMedia: index == 1, isUnread: index != 1, choices: ["👍", "🔥"]
             )
         }
     }

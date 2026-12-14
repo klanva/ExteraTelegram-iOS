@@ -21,6 +21,6 @@ jobs:
           swiftc --version
           swiftc -frontend -parse Swiftgram/ExteraKit/Sources/*.swift
           swiftc -parse-as-library -warnings-as-errors -D EXTERA_PORTABLE \
-            Swiftgram/ExteraKit/Sources/Extera{Config,InlineEngine}.swift \
+            Swiftgram/ExteraKit/Sources/Extera{Config,InlineEngine,FeedFilters}.swift \
             ci/tests/ExteraPortableTests.swift -o "$RUNNER_TEMP/extera-tests"
           "$RUNNER_TEMP/extera-tests"

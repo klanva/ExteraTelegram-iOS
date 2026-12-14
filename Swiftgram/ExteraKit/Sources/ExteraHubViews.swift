@@ -89,14 +89,15 @@ public func makeExteraMessageShotController(
 public func makeExteraAIChatController(
     presentationData: PresentationData,
     presentationDataSignal: Signal<PresentationData, NoError>,
-    initialPrompt: String? = nil
+    initialPrompt: String? = nil,
+    insertReply: ((String) -> Void)? = nil
 ) -> ViewController {
     return SGSwiftUIController(
         title: "ИИ exteraGram",
         presentationData: presentationData,
         presentationDataSignal: presentationDataSignal
     ) {
-        ExteraAIChatView(initialPrompt: initialPrompt)
+        ExteraAIChatView(initialPrompt: initialPrompt, insertReply: insertReply)
     }
 }
 
@@ -345,6 +346,7 @@ struct ExteraHubRootView: View {
     @ObservedObject private var pluginEngine = ExteraJSPluginEngine.shared
     @Environment(\.sgNavigation) private var sgNav
     @State private var statusMessage: String?
+    @State private var didRoute = false
 
     var body: some View {
         List {
@@ -387,30 +389,30 @@ struct ExteraHubRootView: View {
             }
 
             Section(header: Text("Настройки exteraGram")) {
-                navRow(title: "Основные", subtitle: "Перевод Yandex/Google, секунды, Zalgo, ускорение, архив, AdBlock", icon: "gearshape.fill", color: .gray) {
+                navRow(title: "Основные", subtitle: "Перевод, загрузка, профиль и архив", icon: "gearshape.fill", color: .gray) {
                     sgNav?.push(title: "Основные") { ExteraGeneralSettingsView() }
                 }
-                navRow(title: "Внешний вид", subtitle: "Аватарки, заголовок, папки, счётчики, вкладки, Pill Stack", icon: "paintbrush.fill", color: .blue) {
+                navRow(title: "Внешний вид", subtitle: "Аватарки, папки и вкладки", icon: "paintbrush.fill", color: .blue) {
                     sgNav?.push(title: "Внешний вид") { ExteraAppearanceSettingsView() }
                 }
-                navRow(title: "Чаты", subtitle: "Стикеры, хвостики, ✎ изм., пересылки, ответы, реакции, HD, видео", icon: "bubble.left.and.bubble.right.fill", color: .green) {
+                navRow(title: "Чаты", subtitle: "Сообщения, реакции и медиа", icon: "bubble.left.and.bubble.right.fill", color: .green) {
                     sgNav?.push(title: "Чаты") { ExteraChatsSettingsView() }
                 }
             }
 
-            Section(header: Text("Инструменты exteraGram 13.2")) {
+            Section(header: Text("Инструменты")) {
                 if let context {
-                    navRow(title: "Лента постов каналов", subtitle: "Единая хронологическая лента из всех каналов аккаунта", icon: "newspaper.fill", color: .indigo) {
+                    navRow(title: "Лента постов каналов", subtitle: "Категории, непрочитанные и реакции", icon: "newspaper.fill", color: .indigo) {
                         sgNav?.push(title: "Лента каналов") { ExteraChannelFeedView(context: context) }
                     }
                 }
-                navRow(title: "ИИ-чат и роли без Premium", subtitle: "\(store.preferences.aiProvider.title) · \(store.preferences.aiModel)", icon: "sparkles", color: .purple) {
+                navRow(title: "ИИ-чат и роли", subtitle: "\(store.preferences.aiProvider.title) · \(store.preferences.aiModel)", icon: "sparkles", color: .purple) {
                     sgNav?.push(title: "ИИ exteraGram") { ExteraAIChatView(initialPrompt: nil) }
                 }
                 navRow(title: "Результаты вычислений", subtitle: "Калькулятор =, степени 2³, валюты TON/USD, часовые пояса", icon: "function", color: .teal) {
                     sgNav?.push(title: "Инлайн-вычисления") { ExteraInlineResultsSettingsView() }
                 }
-                navRow(title: "Pill Stack · свои API-пилюли", subtitle: "Погода, курсы и любые JSON API", icon: "capsule.fill", color: .cyan) {
+                navRow(title: "Виджеты Pill Stack", subtitle: "Погода, курсы и любые JSON API", icon: "capsule.fill", color: .cyan) {
                     sgNav?.push(title: "Pill Stack") { ExteraPillStackEditorView() }
                 }
                 navRow(title: "Плагины JS и анализатор", subtitle: "Активно: \(pluginEngine.plugins.filter { $0.isInstalled && $0.isEnabled }.count) · JavaScriptCore", icon: "puzzlepiece.extension.fill", color: .orange) {
@@ -419,13 +421,13 @@ struct ExteraHubRootView: View {
             }
 
             Section(header: Text("Уведомления на iPhone")) {
-                navRow(title: "Свой Linux-сервер (SSH Push Relay)", subtitle: "Bark AES-256 · exteragram:// · без оф. Telegram", icon: "antenna.radiowaves.left.and.right", color: .mint) {
+                navRow(title: "Сервер уведомлений", subtitle: "Настройка Bark и Linux", icon: "antenna.radiowaves.left.and.right", color: .mint) {
                     sgNav?.push(title: "Сервер уведомлений") { ExteraPushRelaySetupView() }
                 }
             }
 
             Section(header: Text("Резервная копия настроек")) {
-                Button("Экспорт настроек exteraGram в буфер (JSON)") {
+                Button("Скопировать настройки без ключей ИИ и Bark") {
                     if let json = store.exportJSON() {
                         UIPasteboard.general.string = json
                         statusMessage = "JSON-бэкап скопирован"
@@ -447,9 +449,9 @@ struct ExteraHubRootView: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("exteraGram iOS (Telegram 13.2.1 · 13.2.2 features)")
+                    Text("exteraGram · Telegram 13.2.1")
                         .font(.footnote.weight(.semibold))
-                    Text("Нативный движок Telegram без AyuGram, без телеметрии и без платных подписок.")
+                    Text("Версия для iPhone на базе Telegram iOS.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -458,6 +460,8 @@ struct ExteraHubRootView: View {
         .listStyle(.insetGrouped)
         .onAppear {
             Task { await pillEngine.refreshAll(prefs: store.preferences) }
+            guard !didRoute else { return }
+            didRoute = true
             if let section = initialSection {
                 switch section {
                 case "general": sgNav?.push(title: "Основные") { ExteraGeneralSettingsView() }
@@ -496,10 +500,10 @@ struct ExteraHubRootView: View {
                     Text(subtitle)
                         .font(.caption)
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(.secondary)
             }
@@ -520,16 +524,16 @@ struct ExteraGeneralSettingsView: View {
                 Picker("Сервис перевода", selection: $sg.translationBackend) {
                     Text("Yandex").tag(SGSimpleSettings.TranslationBackend.yandex)
                     Text("Google (GTranslate)").tag(SGSimpleSettings.TranslationBackend.gtranslate)
-                    Text("Apple Система").tag(SGSimpleSettings.TranslationBackend.system)
+                    Text("Apple").tag(SGSimpleSettings.TranslationBackend.system)
                     Text("Telegram").tag(SGSimpleSettings.TranslationBackend.default)
                 }
                 Toggle("Кнопка быстрого перевода в чате", isOn: $sg.quickTranslateButton)
-                Toggle("Расшифровка ГС через Apple Speech", isOn: $sg.transcriptionApple)
+                Toggle("Расшифровка голосовых через Apple", isOn: $sg.transcriptionApple)
             }
 
             Section(header: Text("Основные")) {
-                Toggle("Отключить округление чисел (1.23K → 1 234)", isOn: $store.preferences.disableNumberRounding)
-                Toggle("Форматировать время с секундами (12:34:56)", isOn: $sg.secondsInMessages)
+                Toggle("Показывать точные числа", isOn: $store.preferences.disableNumberRounding)
+                Toggle("Время с секундами", isOn: $sg.secondsInMessages)
                 Toggle("Вибрация в приложении", isOn: $store.preferences.inAppVibration)
                 Toggle("Фильтр «Zalgo» в сообщениях", isOn: $store.preferences.filterZalgoEnabled)
                 Toggle("AdBlock во встроенном браузере", isOn: $store.preferences.enableAdBlock)
@@ -662,7 +666,6 @@ struct ExteraChatsSettingsView: View {
                     Text("Закруглённая").tag(1)
                     Text("Сообщение").tag(2)
                 }
-                .pickerStyle(.segmented)
                 Toggle("Цвета ответов", isOn: $store.preferences.replyColors)
                 Toggle("Эмодзи-паттерн ответов", isOn: $store.preferences.replyEmoji)
                 Toggle("Фон блока ответов", isOn: $store.preferences.replyBackground)
@@ -771,79 +774,195 @@ struct ExteraChannelFeedView: View {
     @State private var posts: [ExteraFeedPost] = []
     @State private var isLoading = true
     @State private var filterQuery = ""
+    @State private var unreadOnly = false
+    @State private var categories: [ExteraFeedCategory] = []
+    @State private var selectedID: UUID?
+    @State private var editor: ExteraFeedCategory?
+    @State private var loadTask = MetaDisposable()
+    @State private var reacting = false
+    @ObservedObject private var store = ExteraConfigStore.shared
+
+    private var selected: ExteraFeedCategory? {
+        categories.first { $0.id == selectedID }
+    }
+
+    private var channels: [Int64: String] {
+        Dictionary(posts.map { ($0.peerId.toInt64(), $0.channelTitle) }, uniquingKeysWith: { first, _ in first })
+    }
 
     private var filteredPosts: [ExteraFeedPost] {
-        let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return posts }
-        return posts.filter {
-            $0.channelTitle.lowercased().contains(q) || $0.text.lowercased().contains(q)
+        let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let category = selected
+        return posts.filter { post in
+            if let category {
+                guard category.matches(post.peerId.toInt64(), unread: post.isUnread, unreadOnly: unreadOnly) else { return false }
+            } else if unreadOnly && !post.isUnread { return false }
+            return q.isEmpty || post.channelTitle.localizedCaseInsensitiveContains(q)
+                || post.text.localizedCaseInsensitiveContains(q)
+                || post.channelUsername.map { ("@" + $0).localizedCaseInsensitiveContains(q) } == true
         }
     }
 
     var body: some View {
-        List {
+        let visible = filteredPosts
+        return List {
             Section {
-                TextField("Поиск по ленте каналов…", text: $filterQuery)
-                Button {
-                    reload()
-                } label: {
-                    HStack {
-                        Image(systemName: "arrow.clockwise")
-                        Text(isLoading ? "Загрузка постов…" : "Обновить ленту (\(posts.count))")
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundColor(.secondary).accessibilityHidden(true)
+                    TextField("Канал, @имя или текст", text: $filterQuery)
+                        .autocorrectionDisabled(true)
+                    if !filterQuery.isEmpty {
+                        Button { filterQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Очистить поиск")
                     }
                 }
-            }
-
-            if !isLoading && filteredPosts.isEmpty {
-                Section {
-                    Text("Нет загруженных постов каналов. Откройте пару каналов или обновите ленту.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-            } else {
-                ForEach(filteredPosts) { post in
-                    Button {
-                        openPost(post)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(post.channelTitle)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(.blue)
-                                Spacer()
-                                Text(formatTime(post.timestamp))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundColor(.secondary)
-                            }
-                            Text(post.text)
-                                .font(.body)
-                                .foregroundColor(.primary)
-                                .lineLimit(6)
-                            HStack(spacing: 12) {
-                                if post.hasMedia {
-                                    Label("Медиа", systemImage: "photo")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                                if let views = post.viewCount {
-                                    Label(ExteraTextTools.formatCount(views, disableRounding: ExteraConfigStore.shared.preferences.disableNumberRounding), systemImage: "eye")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                                if let fwds = post.forwardCount, fwds > 0 {
-                                    Label("\(fwds)", systemImage: "arrowshape.turn.up.right")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
+                HStack {
+                    Menu {
+                        Picker("Категория", selection: $selectedID) {
+                            Text("Все каналы").tag(nil as UUID?)
+                            ForEach(categories) { category in
+                                Text(category.name).tag(Optional(category.id))
                             }
                         }
-                        .padding(.vertical, 4)
+                        Divider()
+                        Button("Создать категорию") { editor = ExteraFeedCategory(name: "", channels: []) }
+                            .disabled(posts.isEmpty)
+                        if let selected {
+                            Button("Изменить категорию") { editor = selected }
+                        }
+                    } label: {
+                        Label(selected?.name ?? "Все каналы", systemImage: "line.3.horizontal.decrease.circle")
+                            .frame(minHeight: 44)
+                    }
+                    Spacer()
+                    if isLoading {
+                        ProgressView().accessibilityLabel("Обновление ленты")
+                    } else {
+                        Button { reload() } label: {
+                            Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Обновить ленту")
+                    }
+                }
+                .buttonStyle(.borderless)
+                Toggle("Только непрочитанные", isOn: $unreadOnly)
+            }
+            if !isLoading && visible.isEmpty {
+                Section {
+                    Text(posts.isEmpty ? "В кэше нет постов. Откройте каналы в Telegram и обновите ленту." : "По этим условиям постов нет.")
+                        .foregroundColor(.secondary)
+                    if unreadOnly || selectedID != nil || !filterQuery.isEmpty {
+                        Button("Сбросить фильтры") { unreadOnly = false; selectedID = nil; filterQuery = "" }
+                    }
+                }
+            } else if !visible.isEmpty {
+                Section(header: Text("Каналов: \(Set(visible.map(\.peerId)).count) · Постов: \(visible.count)")) {
+                    ForEach(visible) { post in
+                        postRow(post)
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
-        .onAppear { reload() }
+        .onAppear {
+            if let context {
+                categories = ExteraFeedCategory.load(for: context.account.peerId.toInt64())
+            }
+            reload()
+        }
+        .onDisappear { loadTask.set(nil) }
+        .sheet(item: $editor) { category in
+            ExteraCategoryEditor(category: category, channels: channels,
+                existing: categories.contains { $0.id == category.id }) { change in
+                if let change {
+                    if let index = categories.firstIndex(where: { $0.id == change.id }) {
+                        categories[index] = change
+                    } else {
+                        categories.append(change)
+                    }
+                } else {
+                    categories.removeAll { $0.id == category.id }
+                }
+                selectedID = change?.id
+                if let context {
+                    ExteraFeedCategory.save(categories, for: context.account.peerId.toInt64())
+                }
+                editor = nil
+            }
+        }
+    }
+
+    private func postRow(_ post: ExteraFeedPost) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { openPost(post) } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        if post.isUnread {
+                            Circle().fill(Color.accentColor).frame(width: 8, height: 8)
+                                .accessibilityLabel("Не прочитано")
+                        }
+                        Text(post.channelTitle).font(.headline).foregroundColor(.accentColor)
+                    }
+                    Text(post.text).font(.body).foregroundColor(.primary).lineLimit(6)
+                    Text(Date(timeIntervalSince1970: TimeInterval(post.timestamp)), format: .dateTime.day().month().hour().minute())
+                }
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityHint("Открыть пост в канале")
+            HStack(spacing: 12) {
+                if post.hasMedia { Image(systemName: "photo").accessibilityLabel("Медиа") }
+                if let views = post.viewCount {
+                    Label(ExteraTextTools.formatCount(views, disableRounding: store.preferences.disableNumberRounding), systemImage: "eye")
+                        .accessibilityLabel("Просмотров: \(views)")
+                }
+                if store.preferences.showForwardsCount, let count = post.forwardCount, count > 0 {
+                    Label("\(count)", systemImage: "arrowshape.turn.up.right").accessibilityLabel("Пересылок: \(count)")
+                }
+                Spacer()
+                if !store.preferences.hideReactionsChannels && !post.choices.isEmpty {
+                    reactionMenu(post)
+                }
+            }
+            .font(.caption)
+            .foregroundColor(.secondary)
+        }.padding(.vertical, 4)
+    }
+
+    private func reactionMenu(_ post: ExteraFeedPost) -> some View {
+        Menu {
+            ForEach(post.choices, id: \.self) { emoji in
+                let current = post.reactions.first { $0.value == .builtin(emoji) }
+                Button {
+                    guard let context, !reacting else { return }
+                    reacting = true
+                    let _ = (ExteraChannelFeedLoader.toggleReaction(context: context, post: post, emoji: emoji)
+                    |> deliverOnMainQueue).start(completed: {
+                        reacting = false
+                        reload()
+                    })
+                } label: {
+                    if current?.isSelected == true {
+                        Label("Убрать \(emoji) · \(current?.count ?? 0)", systemImage: "checkmark")
+                    } else {
+                        Text("\(emoji) · \(current?.count ?? 0)")
+                    }
+                }
+            }
+        } label: {
+            let selected = post.reactions.first { $0.isSelected }
+            if let selected, case let .builtin(emoji) = selected.value {
+                Text("\(emoji) \(selected.count)").frame(minWidth: 44, minHeight: 44)
+            } else {
+                Image(systemName: "face.smiling").frame(width: 44, height: 44)
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(reacting || isLoading)
+        .accessibilityLabel("Реакции на пост")
     }
 
     private func reload() {
@@ -853,11 +972,11 @@ struct ExteraChannelFeedView: View {
             return
         }
         isLoading = true
-        let _ = (ExteraChannelFeedLoader.loadFeed(context: context)
+        loadTask.set((ExteraChannelFeedLoader.loadFeed(context: context)
         |> deliverOnMainQueue).start(next: { loaded in
             posts = loaded
             isLoading = false
-        })
+        }))
     }
 
     private func openPost(_ post: ExteraFeedPost) {
@@ -885,15 +1004,56 @@ struct ExteraChannelFeedView: View {
         })
     }
 
-    private func formatTime(_ ts: Int32) -> String {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "ru_RU")
-        df.dateFormat = "d MMM, HH:mm"
-        return df.string(from: Date(timeIntervalSince1970: TimeInterval(ts)))
+}
+
+private struct ExteraCategoryEditor: View {
+    @State var category: ExteraFeedCategory
+    let channels: [Int64: String]
+    let existing: Bool
+    let save: (ExteraFeedCategory?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationView {
+            Form {
+                TextField("Название категории", text: $category.name)
+                Section(header: Text("Выбрано: \(category.channels.count)")) {
+                    TextField("Найти канал", text: $query)
+                    ForEach(channels.keys.sorted { (channels[$0] ?? "") < (channels[$1] ?? "") }, id: \.self) { id in
+                        if let name = channels[id], query.isEmpty || name.localizedCaseInsensitiveContains(query) {
+                            Toggle(name, isOn: Binding(get: { category.channels.contains(id) }, set: { enabled in
+                                if enabled { category.channels.insert(id) } else { category.channels.remove(id) }
+                            }))
+                        }
+                    }
+                }
+                if existing {
+                    Button("Удалить категорию", role: .destructive) { confirmDelete = true }
+                        .confirmationDialog("Удалить только категорию?", isPresented: $confirmDelete) {
+                            Button("Удалить", role: .destructive) { save(nil) }
+                        }
+                }
+            }
+            .navigationTitle(existing ? "Категория" : "Новая категория")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") {
+                        category.name = category.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        save(category)
+                    }
+                    .disabled(category.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || category.channels.isEmpty)
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
     }
 }
 
-// MARK: - Message Details & LRCLIB Lyrics Views
+// MARK: - Message details
 
 struct ExteraMessageDetailsView: View {
     let payload: ExteraMessageDetailsPayload
@@ -1019,14 +1179,14 @@ struct ExteraInlineResultsSettingsView: View {
     var body: some View {
         Form {
             Section(header: Text("Вычисления"), footer: Text("В чате или подписи введите 2³ + 5= и нажмите пробел. Результат появится в конце строки. Курсы валют встроенные и могут устареть.")) {
-                Toggle("Калькулятор и степени (2³, expr=)", isOn: $store.preferences.inlineMathEnabled)
+                Toggle("Калькулятор и степени", isOn: $store.preferences.inlineMathEnabled)
                 Toggle("Валюты (USD, EUR, RUB, TON, GRAM)", isOn: $store.preferences.inlineCurrencyEnabled)
                 Toggle("Единицы измерения (км, °C, ГБ)", isOn: $store.preferences.inlineUnitsEnabled)
                 Toggle("Часовые пояса (город или страна)", isOn: $store.preferences.inlineTimeZonesEnabled)
             }
             Section("Проверить выражение") {
                 TextField("2³ + 10 или 50 usd to rub", text: $playgroundInput)
-                    .autocorrectionDisabled()
+                    .autocorrectionDisabled(true)
                 if let res = inlineEngine.evaluate(playgroundInput, prefs: store.preferences) {
                     HStack {
                         Image(systemName: res.symbolName).foregroundColor(.blue)
@@ -1104,6 +1264,9 @@ struct ExteraPillStackEditorView: View {
 
 struct ExteraAIChatView: View {
     let initialPrompt: String?
+    var insertReply: ((String) -> Void)? = nil
+    @Environment(\.sgNavigation) private var sgNav
+    @State private var didPrefill = false
     @ObservedObject private var store = ExteraConfigStore.shared
     @ObservedObject private var ai = ExteraAIEngine.shared
     @State private var prompt: String = ""
@@ -1124,6 +1287,8 @@ struct ExteraAIChatView: View {
                             selection: Binding(
                                 get: { store.preferences.aiProvider },
                                 set: { newProv in
+                                    guard store.preferences.aiProvider != newProv else { return }
+                                    store.preferences.aiApiKey = ""
                                     store.preferences.aiProvider = newProv
                                     store.preferences.aiBaseURL = newProv.defaultBaseURL
                                     store.preferences.aiModel = newProv.defaultModel
@@ -1170,6 +1335,12 @@ struct ExteraAIChatView: View {
                             .padding(.vertical, 3)
                             .contextMenu {
                                 Button("Копировать") { UIPasteboard.general.string = item.text }
+                                if let insertReply, item.role == "assistant" {
+                                    Button("Добавить в черновик") {
+                                        insertReply(item.text)
+                                        sgNav?.dismiss()
+                                    }
+                                }
                             }
                         }
                         Button("Очистить историю", role: .destructive) {
@@ -1196,12 +1367,15 @@ struct ExteraAIChatView: View {
                             .font(.title2)
                     }
                 }
+                .accessibilityLabel("Отправить запрос")
                 .disabled(ai.isGenerating || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(12)
             .background(Color(.systemGroupedBackground))
         }
         .onAppear {
+            guard !didPrefill else { return }
+            didPrefill = true
             if let initialPrompt, !initialPrompt.isEmpty {
                 prompt = initialPrompt
             }
@@ -1426,14 +1600,6 @@ struct ExteraMessageShotView: View {
                     let img = renderShotImage()
                     UIPasteboard.general.image = img
                     copiedNotice = "PNG-снимок (3×) скопирован"
-                }
-                Button("Скопировать HTML-экспорт сообщения") {
-                    let html = ExteraDataExport.renderStandaloneHTML(
-                        chatTitle: author,
-                        messages: [ExteraExportMessage(id: 1, author: author, date: date, text: text)]
-                    )
-                    UIPasteboard.general.string = html
-                    copiedNotice = "HTML скопирован"
                 }
                 if let copiedNotice {
                     Text(copiedNotice).font(.caption).foregroundColor(.secondary)

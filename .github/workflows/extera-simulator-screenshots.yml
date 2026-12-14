@@ -2,7 +2,7 @@ name: Capture exteraGram iOS simulator screenshots
 
 on:
   push:
-    branches: [extera/simulator-screenshots]
+    branches: [extera/simulator-screenshots, extera/ios-native-20261214]
   workflow_dispatch:
 
 permissions:

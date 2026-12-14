@@ -71,7 +71,17 @@ capture() {
   printf '%s: %s\n' "$filename" "$section" >> "$out/capture.txt"
 }
 
+# Expect a single transition to the feed, no double navigation, clipped
+# controls or overlapping rows. The settled frame must match the PNG.
+xcrun simctl io "$udid" recordVideo --codec=h264 --force "$out/feed.mp4" > "$tmp/video.log" 2>&1 &
+rec=$!
+for _ in {1..50}; do
+  if grep -q 'Recording started' "$tmp/video.log"; then break; fi
+  sleep 0.1
+done
 capture feed 04-extera-feed
+kill -INT "$rec" || true
+wait "$rec" || true
 capture hub 05-extera-settings
 capture appearance 07-extera-appearance-icons
 capture plugins 08-extera-plugins
@@ -79,3 +89,8 @@ capture relay 09-extera-push-relay
 capture general 10-fork-general-settings
 capture inline 11-fork-inline-settings
 capture chats 12-fork-chat-settings
+xcrun simctl ui "$udid" appearance dark
+xcrun simctl ui "$udid" content_size accessibility-large
+capture feed 13-feed-dark-large
+capture hub 14-settings-dark-large
+capture appearance 15-appearance-dark-large

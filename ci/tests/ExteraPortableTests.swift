@@ -45,6 +45,13 @@ func runPortableTests() {
     precondition(!store.importJSON("{}"))
     precondition(!store.importJSON(backup.replacingOccurrences(of: "\"avatarCorners\" : 12", with: "\"avatarCorners\" : 99")))
     precondition(store.preferences.avatarCorners == 12)
+    let news = ExteraFeedCategory(name: "Новости", channels: [11, 12])
+    ExteraFeedCategory.save([news], for: 1, defaults: suite)
+    precondition(ExteraFeedCategory.load(for: 2, defaults: suite).isEmpty)
+    precondition(ExteraFeedCategory.load(for: 1, defaults: suite) == [news])
+    precondition(news.matches(11, unread: false, unreadOnly: false))
+    precondition(!news.matches(11, unread: false, unreadOnly: true))
+    precondition(!news.matches(13, unread: true, unreadOnly: true))
     print("Portable exteraGram checks passed")
 }
 

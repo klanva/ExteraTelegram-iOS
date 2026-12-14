@@ -3,6 +3,7 @@ import SGSettingsUI
 import SGStrings
 import UndoUI
 import ExteraKit
+import TextFormat
 //
 import AccountContext
 import ContactListUI
@@ -246,7 +247,8 @@ func exteraAppendContextMenuActions(
     let authorName = message.author.flatMap(EnginePeer.init)?.compactDisplayTitle ?? chatTitle
     let messageDate = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
 
-    if prefs.showCopyPhotoAction && message.media.contains(where: { $0 is TelegramMediaImage }) {
+    let canCopy = !chatPresentationInterfaceState.copyProtectionEnabled && !message.isCopyProtected() && !message.containsSecretMedia
+    if canCopy && prefs.showCopyPhotoAction && message.media.contains(where: { $0 is TelegramMediaImage }) {
         sgActions.append(.action(ContextMenuActionItem(text: "Копировать фото", icon: { theme in
             return generateTintedImage(image: UIImage(systemName: "photo.on.rectangle"), color: theme.actionSheet.primaryTextColor)
         }, action: { _, f in
@@ -255,7 +257,7 @@ func exteraAppendContextMenuActions(
         })))
     }
 
-    if prefs.showMessageShotAction {
+    if canCopy && prefs.showMessageShotAction {
         sgActions.append(.action(ContextMenuActionItem(text: "Снимок (Message Shot)", icon: { theme in
             return generateTintedImage(image: UIImage(systemName: "camera.viewfinder"), color: theme.actionSheet.primaryTextColor)
         }, action: { _, f in
@@ -272,7 +274,7 @@ func exteraAppendContextMenuActions(
         })))
     }
 
-    if prefs.showAIAction && !rawText.isEmpty {
+    if canCopy && prefs.showAIAction && !rawText.isEmpty {
         sgActions.append(.action(ContextMenuActionItem(text: "ИИ · Пересказать / Ответить", icon: { theme in
             return generateTintedImage(image: UIImage(systemName: "sparkles"), color: theme.actionSheet.primaryTextColor)
         }, action: { _, f in
@@ -280,7 +282,16 @@ func exteraAppendContextMenuActions(
             let controller = makeExteraAIChatController(
                 presentationData: presentationData,
                 presentationDataSignal: context.sharedContext.presentationData,
-                initialPrompt: rawText
+                initialPrompt: rawText,
+                insertReply: chatPresentationInterfaceState.interfaceState.editMessage == nil ? { reply in
+                    interfaceInteraction.updateTextInputStateAndMode { current, mode in
+                        let fragment = convertMarkdownToAttributes(NSAttributedString(string: reply))
+                        let insert = NSMutableAttributedString(string: current.isEmpty ? "" : "\n")
+                        insert.append(fragment)
+                        let end = NSRange(location: current.content.length, length: 0)
+                        return (current.replacingFlatRange(end, with: insert), mode)
+                    }
+                } : nil
             )
             controllerInteraction.navigationController()?.pushViewController(controller)
             f(.default)
@@ -328,23 +339,12 @@ func exteraAppendContextMenuActions(
         })))
     }
 
-    if prefs.showExportChatAction {
-        sgActions.append(.action(ContextMenuActionItem(text: "Экспорт чата (HTML)", icon: { theme in
+    if prefs.showExportChatAction && canCopy && message.id.peerId.namespace != Namespaces.Peer.SecretChat {
+        sgActions.append(.action(ContextMenuActionItem(text: "Экспорт чата", icon: { theme in
             return generateTintedImage(image: UIImage(systemName: "square.and.arrow.up"), color: theme.actionSheet.primaryTextColor)
         }, action: { _, f in
-            let _ = (ExteraRealChatExporter.exportChat(
-                context: context,
-                peerId: message.id.peerId,
-                chatTitle: chatTitle,
-                format: .html
-            ) |> deliverOnMainQueue).start(next: { fileURL in
-                guard let fileURL,
-                      let rootVC = controllerInteraction.navigationController()?.view.window?.rootViewController else {
-                    return
-                }
-                let share = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
-                rootVC.present(share, animated: true)
-            })
+            let controller = makeExteraExportController(context: context, peerId: message.id.peerId, chatTitle: chatTitle)
+            controllerInteraction.navigationController()?.pushViewController(controller)
             f(.default)
         })))
     }
