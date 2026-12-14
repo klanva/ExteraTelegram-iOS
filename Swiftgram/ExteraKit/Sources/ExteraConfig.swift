@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Combine)
+import Combine
+#endif
 
 // MARK: - Pure exteraGram 13.2.2 Settings (ZERO AyuGram, ZERO Telemetry)
 // All engine keys are mirrored directly to UserDefaults.standard so low-level
@@ -104,6 +107,12 @@ public struct ExteraPreferences: Codable, Equatable {
     // 2. Appearance (Внешний вид) — wired directly into AvatarNode & ChatListUI
     public var avatarCorners: Double = 28.0
     public var singleCornerRadius: Bool = true
+    // Optional storage keeps v2 backups readable, including those without this key.
+    private var senderAvatars: Bool?
+    public var showSenderAvatars: Bool {
+        get { senderAvatars ?? true }
+        set { senderAvatars = newValue }
+    }
     public var titleTextMode: Int = 2 // 0=Чаты, 1=exteraGram, 2=@username, 3=Имя
     public var hideFloatingButton: Bool = true
     public var tabCounterMode: Int = 2 // 0=Все, 1=Незаглушённые, 2=Откл.
@@ -213,12 +222,15 @@ public struct ExteraPreferences: Codable, Equatable {
     public init() {}
 }
 
-public final class ExteraConfigStore: ObservableObject {
+public final class ExteraConfigStore {
     public static let shared = ExteraConfigStore()
     private let defaults: UserDefaults
     private let key = "exteragram.native.preferences.v2"
 
-    @Published public var preferences: ExteraPreferences {
+    #if canImport(Combine)
+    @Published
+    #endif
+    public var preferences: ExteraPreferences {
         didSet { save() }
     }
 
@@ -254,6 +266,7 @@ public final class ExteraConfigStore: ObservableObject {
 
         defaults.set(p.avatarCorners, forKey: "extera_avatarCorners")
         defaults.set(p.singleCornerRadius, forKey: "extera_singleCornerRadius")
+        defaults.set(p.showSenderAvatars, forKey: "extera_showSenderAvatars")
         defaults.set(p.titleTextMode, forKey: "extera_titleTextMode")
         defaults.set(p.hideFloatingButton, forKey: "extera_hideFloatingButton")
         defaults.set(p.tabCounterMode, forKey: "extera_tabCounterMode")
@@ -279,17 +292,35 @@ public final class ExteraConfigStore: ObservableObject {
     public func exportJSON() -> String? {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? enc.encode(preferences) else { return nil }
+        var backup = preferences
+        backup.aiApiKey = ""
+        backup.barkDeviceKey = ""
+        backup.barkAESKeyHex = ""
+        guard let data = try? enc.encode(backup) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
     @discardableResult
     public func importJSON(_ json: String) -> Bool {
         guard let data = json.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(ExteraPreferences.self, from: data) else {
+              var decoded = try? JSONDecoder().decode(ExteraPreferences.self, from: data),
+              (0...28).contains(decoded.avatarCorners),
+              (0...3).contains(decoded.titleTextMode),
+              (0...2).contains(decoded.tabCounterMode),
+              (0...2).contains(decoded.stickerShape),
+              [5.0, 10.0, 15.0, 30.0].contains(decoded.doubleTapSeekSec) else {
             return false
         }
+        // Keep local service credentials only with the endpoints they belong to.
+        decoded.aiApiKey = decoded.aiBaseURL == preferences.aiBaseURL && decoded.aiProvider == preferences.aiProvider ? preferences.aiApiKey : ""
+        let sameRelay = decoded.barkServerURL == preferences.barkServerURL && decoded.relayServerHost == preferences.relayServerHost
+        decoded.barkDeviceKey = sameRelay ? preferences.barkDeviceKey : ""
+        decoded.barkAESKeyHex = sameRelay ? preferences.barkAESKeyHex : ""
         preferences = decoded
         return true
     }
 }
+
+#if canImport(Combine)
+extension ExteraConfigStore: ObservableObject {}
+#endif

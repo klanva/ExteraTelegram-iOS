@@ -610,6 +610,8 @@ struct ExteraAppearanceSettingsView: View {
                     Text("Имя").tag(3)
                 }
                 Toggle("Компактный список чатов", isOn: $sg.compactChatList)
+                Toggle("Мини-аватарки отправителей", isOn: $store.preferences.showSenderAvatars)
+                    .disabled(sg.compactChatList)
             }
 
             Section(header: Text("Папки с чатами")) {
@@ -1016,12 +1018,15 @@ struct ExteraInlineResultsSettingsView: View {
 
     var body: some View {
         Form {
-            Section(header: Text("Инлайн-вычисления (v13.2.2)")) {
+            Section(header: Text("Вычисления"), footer: Text("В чате или подписи введите 2³ + 5= и нажмите пробел. Результат появится в конце строки. Курсы валют встроенные и могут устареть.")) {
                 Toggle("Калькулятор и степени (2³, expr=)", isOn: $store.preferences.inlineMathEnabled)
                 Toggle("Валюты (USD, EUR, RUB, TON, GRAM)", isOn: $store.preferences.inlineCurrencyEnabled)
                 Toggle("Единицы измерения (км, °C, ГБ)", isOn: $store.preferences.inlineUnitsEnabled)
                 Toggle("Часовые пояса (город или страна)", isOn: $store.preferences.inlineTimeZonesEnabled)
-                TextField("Тест: 2³ + 10 или 50 usd to rub", text: $playgroundInput)
+            }
+            Section("Проверить выражение") {
+                TextField("2³ + 10 или 50 usd to rub", text: $playgroundInput)
+                    .autocorrectionDisabled()
                 if let res = inlineEngine.evaluate(playgroundInput, prefs: store.preferences) {
                     HStack {
                         Image(systemName: res.symbolName).foregroundColor(.blue)

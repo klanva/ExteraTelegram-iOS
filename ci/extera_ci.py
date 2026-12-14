@@ -24,6 +24,7 @@ EXTERAKIT_CORE_SOURCES = [
     "Swiftgram/ExteraKit/Sources/ExteraJSPluginEngine.swift",
     "Swiftgram/ExteraKit/Sources/ExteraDataExport.swift",
     "ci/tests/ExteraKitTests.swift",
+    "ci/tests/ExteraPortableTests.swift",
 ]
 
 

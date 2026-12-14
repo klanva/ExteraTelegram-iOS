@@ -1282,6 +1282,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     
     public final class AuthorNode: ASDisplayNode {
         public let authorNode: TextNode
+        private var senderAvatar: AvatarNode?
         var titleTopicArrowNode: ASImageNode?
         var topicNodes: [Int64: TopicItemNode] = [:]
         var topicNodeOrder: [Int64] = []
@@ -1332,22 +1333,24 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             }
         }
         
-        func asyncLayout() -> (_ context: AccountContext, _ constrainedWidth: CGFloat, _ theme: PresentationTheme, _ authorTitle: NSAttributedString?, _ topics: [(id: Int64, threadPeer: EnginePeer?, title: NSAttributedString, iconId: Int64?, iconColor: Int32?)], _ arrowColor: UIColor?) -> (CGSize, () -> CGRect?) {
+        func asyncLayout() -> (_ context: AccountContext, _ constrainedWidth: CGFloat, _ theme: PresentationTheme, _ authorTitle: NSAttributedString?, _ sender: EnginePeer?, _ topics: [(id: Int64, threadPeer: EnginePeer?, title: NSAttributedString, iconId: Int64?, iconColor: Int32?)], _ arrowColor: UIColor?) -> (CGSize, () -> CGRect?) {
             let makeAuthorLayout = TextNode.asyncLayout(self.authorNode)
             var makeExistingTopicLayouts: [Int64: (_ constrainedWidth: CGFloat, _ context: AccountContext, _ theme: PresentationTheme, _ threadId: Int64, _ threadPeer: EnginePeer?, _ title: NSAttributedString, _ iconId: Int64?, _ iconColor: Int32?) -> (CGSize, () -> TopicItemNode)] = [:]
             for (topicId, topicNode) in self.topicNodes {
                 makeExistingTopicLayouts[topicId] = TopicItemNode.asyncLayout(topicNode)
             }
             
-            return { [weak self] context, constrainedWidth, theme, authorTitle, topics, arrowColor in
-                var maxTitleWidth = constrainedWidth
+            return { [weak self] context, constrainedWidth, theme, authorTitle, sender, topics, arrowColor in
+                let diameter: CGFloat = sender == nil ? 0 : 16
+                let leading: CGFloat = sender == nil ? 0 : diameter + 4
+                var maxTitleWidth = max(0, constrainedWidth - leading)
                 if !topics.isEmpty {
                     maxTitleWidth = floor(constrainedWidth * 0.7)
                 }
                 
                 let authorTitleLayout = makeAuthorLayout(TextNodeLayoutArguments(attributedString: authorTitle, backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: maxTitleWidth, height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets(top: 2.0, left: 1.0, bottom: 2.0, right: 1.0)))
                 
-                var remainingWidth = constrainedWidth - authorTitleLayout.0.size.width
+                var remainingWidth = constrainedWidth - leading - authorTitleLayout.0.size.width
                 
                 var arrowIconImage: UIImage?
                 if !topics.isEmpty {
@@ -1377,6 +1380,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 }
                 
                 var size = authorTitleLayout.0.size
+                size.width += leading
                 if !topicsSizeAndApply.isEmpty {
                     for item in topicsSizeAndApply {
                         size.height = max(size.height, item.1.height)
@@ -1390,7 +1394,22 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     }
                     
                     let _ = authorTitleLayout.1()
-                    let authorFrame = CGRect(origin: CGPoint(), size: authorTitleLayout.0.size)
+                    let authorFrame = CGRect(origin: CGPoint(x: leading, y: 0), size: authorTitleLayout.0.size)
+                    if let sender {
+                        let avatar = self.senderAvatar ?? AvatarNode(font: avatarPlaceholderFont(size: 8.0))
+                        if self.senderAvatar == nil {
+                            self.senderAvatar = avatar
+                            avatar.isUserInteractionEnabled = false
+                            self.addSubnode(avatar)
+                        }
+                        let avatarSize = CGSize(width: diameter, height: diameter)
+                        avatar.frame = CGRect(origin: CGPoint(x: 1, y: floor(authorFrame.midY - diameter / 2)), size: avatarSize)
+                        avatar.updateSize(size: avatarSize)
+                        avatar.setPeer(context: context, theme: theme, peer: sender, overrideImage: nil, emptyColor: theme.list.mediaPlaceholderColor, clipStyle: .round, synchronousLoad: false, displayDimensions: avatarSize)
+                    } else {
+                        self.senderAvatar?.removeFromSupernode()
+                        self.senderAvatar = nil
+                    }
                     self.authorNode.frame = authorFrame
                     
                     var nextX = authorFrame.maxX - 1.0
@@ -4028,7 +4047,21 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 authorTopicArrowColor = theme.messageTextColor
             }
 
-            let (authorLayout, authorApply) = authorLayout(item.context, rawContentWidth - badgeSize, item.presentationData.theme, effectiveAuthorTitle, forumThreads, authorTopicArrowColor)
+            var senderAvatarPeer: EnginePeer?
+            if effectiveAuthorTitle != nil, !hasDraft, forumThreads.isEmpty, !sgCompactChatList,
+               rawContentWidth - badgeSize >= 72, case let .peer(peerData) = item.content,
+               let message = messages.last, let author = message.author, author.id != message.id.peerId,
+               (UserDefaults.standard.object(forKey: "extera_showSenderAvatars") as? Bool ?? true) {
+                switch peerData.peer.chatMainPeer {
+                case .group:
+                    senderAvatarPeer = author
+                case let .channel(channel):
+                    if case .group = channel.info { senderAvatarPeer = author }
+                default:
+                    break
+                }
+            }
+            let (authorLayout, authorApply) = authorLayout(item.context, rawContentWidth - badgeSize, item.presentationData.theme, effectiveAuthorTitle, senderAvatarPeer, forumThreads, authorTopicArrowColor)
             
             var textBottomRightCutout: CGFloat = 0.0
             

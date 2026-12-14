@@ -5766,6 +5766,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         //
         
         var cleanText = text
+        if text == " ", let input = richTextInputNode.attributedText,
+           let textView = (richTextInputNode.inputView as? UITextView), textView.markedTextRange == nil, textView.selectedRange == range,
+           let suffix = ExteraInlineEngine.spaceCompletion(in: input.string as NSString, range: range, replacement: text) {
+            cleanText = suffix
+        }
         let removeSequences: [String] = ["\u{202d}", "\u{202c}"]
         for sequence in removeSequences {
             inner: while true {

@@ -53,9 +53,9 @@ public struct ExteraInlineEngine {
 
     public func evaluate(_ rawInput: String, prefs: ExteraPreferences = ExteraConfigStore.shared.preferences) -> ExteraInlineResult? {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 2 else { return nil }
+        guard trimmed.utf16.count <= 512, trimmed.count >= 2 else { return nil }
 
-        if prefs.inlineTimeZonesEnabled, let tz = evaluateTimeZone(trimmed) {
+        if prefs.inlineTimeZonesEnabled, let tz = evaluateTimeZone(trimmed.hasSuffix("=") ? String(trimmed.dropLast()) : trimmed) {
             return tz
         }
         if prefs.inlineCurrencyEnabled, let curr = evaluateCurrency(trimmed) {
@@ -68,6 +68,19 @@ public struct ExteraInlineEngine {
             return math
         }
         return nil
+    }
+
+    /// Handle a typed space at the end of a complete expression. Return only
+    /// the inserted suffix so UIKit can retain earlier lines and their entities.
+    public static func spaceCompletion(in string: NSString, range: NSRange, replacement: String, prefs: ExteraPreferences? = nil) -> String? {
+        guard replacement == " ", range.length == 0, range.location > 0,
+              range.location == string.length, string.character(at: range.location - 1) == 61 else { return nil }
+        let line = string.lineRange(for: NSRange(location: range.location - 1, length: 1))
+        guard line.length <= 256 else { return nil }
+        let query = string.substring(with: line)
+        let settings = prefs ?? ExteraConfigStore.shared.preferences
+        guard let result = Self().evaluate(query, prefs: settings) else { return nil }
+        return " " + result.insertText
     }
 
     // MARK: - Currencies (USD/EUR/RUB/TON/GRAM/BTC...)
@@ -145,8 +158,8 @@ public struct ExteraInlineEngine {
         } else {
             dst = defaultCounterpart(src)
         }
-        guard let converted = convertUnit(val, from: src, to: dst) else { return nil }
-        let formatted = formatNumber(converted)
+        guard val.isFinite, let converted = convertUnit(val, from: src, to: dst), converted.isFinite else { return nil }
+        let formatted = formatNumber(converted, maximumFractionDigits: 6)
         return ExteraInlineResult(
             kind: .unit,
             displayTitle: "\(formatted) \(dst)",
@@ -278,19 +291,21 @@ public struct ExteraInlineEngine {
         if cleaned.hasSuffix("=") {
             cleaned = String(cleaned.dropLast())
         }
+        guard cleaned.utf16.count <= 256 else { return nil }
         cleaned = normalizeSuperscripts(cleaned)
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: ",", with: ".")
             .replacingOccurrences(of: "×", with: "*")
             .replacingOccurrences(of: "÷", with: "/")
-            .replacingOccurrences(of: "π", with: String(Double.pi))
+            .replacingOccurrences(of: "−", with: "-")
+            .replacingOccurrences(of: "π", with: "pi")
 
         let hasOp = cleaned.contains(where: { "+-*/^%".contains($0) }) || cleaned.lowercased().contains("sqrt(")
         guard hasOp else { return nil }
 
         var parser = ExteraMathParser(source: cleaned)
         guard let result = parser.parseExpression(), parser.isAtEnd, result.isFinite else { return nil }
-        let formatted = formatNumber(result)
+        let formatted = formatNumber(result, maximumFractionDigits: 10)
         return ExteraInlineResult(
             kind: .math,
             displayTitle: "= \(formatted)",
@@ -301,7 +316,11 @@ public struct ExteraInlineEngine {
     }
 
     private func formatNumber(_ value: Double, maximumFractionDigits: Int = 2) -> String {
-        if abs(value.rounded() - value) < 1e-9 && abs(value) < 1e15 {
+        if value != 0 && (abs(value) < pow(10.0, -Double(maximumFractionDigits)) || abs(value) >= 1e15) {
+            return String(format: "%.10g", locale: Locale(identifier: "en_US_POSIX"), value)
+                .replacingOccurrences(of: ".", with: ",")
+        }
+        if value == value.rounded() && abs(value) < 1e15 {
             let nf = NumberFormatter()
             nf.numberStyle = .decimal
             nf.groupingSeparator = " "
@@ -335,16 +354,16 @@ private struct ExteraMathParser {
     }
 
     private mutating func parseTerm() -> Double? {
-        guard var left = parsePower() else { return nil }
+        guard var left = parseUnary() else { return nil }
         while let ch = cur, ch == "*" || ch == "/" || ch == "%" {
             idx += 1
-            guard let right = parsePower() else { return nil }
+            guard let right = parseUnary() else { return nil }
             if ch == "*" { left *= right }
             else if ch == "/" {
-                guard abs(right) > 1e-12 else { return nil }
+                guard right != 0 else { return nil }
                 left /= right
             } else {
-                guard abs(right) > 1e-12 else { return nil }
+                guard right != 0 else { return nil }
                 left = left.truncatingRemainder(dividingBy: right)
             }
         }
@@ -352,10 +371,10 @@ private struct ExteraMathParser {
     }
 
     private mutating func parsePower() -> Double? {
-        guard let base = parseUnary() else { return nil }
+        guard let base = parsePrimary() else { return nil }
         if cur == "^" {
             idx += 1
-            guard let exp = parsePower() else { return nil }
+            guard let exp = parseUnary() else { return nil }
             return pow(base, exp)
         }
         return base
@@ -364,7 +383,7 @@ private struct ExteraMathParser {
     private mutating func parseUnary() -> Double? {
         if cur == "-" { idx += 1; guard let v = parseUnary() else { return nil }; return -v }
         if cur == "+" { idx += 1; return parseUnary() }
-        return parsePrimary()
+        return parsePower()
     }
 
     private mutating func parsePrimary() -> Double? {

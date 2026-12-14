@@ -1,0 +1,26 @@
+name: Verify exteraGram Swift logic
+on:
+  push:
+    branches: [extera/ios-native-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Swiftgram/ExteraKit
+            ci/tests
+      - name: Parse ExteraKit and run portable regression checks
+        run: |
+          swiftc --version
+          swiftc -frontend -parse Swiftgram/ExteraKit/Sources/*.swift
+          swiftc -parse-as-library -warnings-as-errors -D EXTERA_PORTABLE \
+            Swiftgram/ExteraKit/Sources/Extera{Config,InlineEngine}.swift \
+            ci/tests/ExteraPortableTests.swift -o "$RUNNER_TEMP/extera-tests"
+          "$RUNNER_TEMP/extera-tests"

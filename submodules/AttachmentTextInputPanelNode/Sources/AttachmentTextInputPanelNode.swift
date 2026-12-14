@@ -2266,6 +2266,11 @@ public class AttachmentTextInputPanelNode: ASDisplayNode, TGCaptionPanelView, AS
         }
 
         var cleanText = text
+        if text == " ", let input = editableTextNode.attributedText,
+           editableTextNode.textView.markedTextRange == nil, editableTextNode.textView.selectedRange == range,
+           let suffix = ExteraInlineEngine.spaceCompletion(in: input.string as NSString, range: range, replacement: text) {
+            cleanText = suffix
+        }
         let removeSequences: [String] = ["\u{202d}", "\u{202c}"]
         for sequence in removeSequences {
             inner: while true {

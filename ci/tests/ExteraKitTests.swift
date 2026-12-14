@@ -17,6 +17,7 @@ private func assertTrue(_ cond: Bool, _ label: String) {
 @main
 struct ExteraKitTestRunner {
     static func main() {
+        runPortableTests()
         // 1. Inline Calculator + Superscript Powers + Currencies + Units + TimeZones
         let inline = ExteraInlineEngine()
         let prefs = ExteraPreferences()
