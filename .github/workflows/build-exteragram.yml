@@ -123,9 +123,6 @@ jobs:
           echo "::error::Metal toolchain did not become available"
           exit 1
 
-      - name: Install ccache
-        run: command -v ccache >/dev/null || brew install ccache
-
       - name: Restore Bazel disk cache
         uses: actions/cache/restore@v4
         with:
