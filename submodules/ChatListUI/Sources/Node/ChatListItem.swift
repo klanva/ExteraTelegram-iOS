@@ -4053,9 +4053,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                let message = messages.last, let author = message.author, author.id != message.id.peerId,
                (UserDefaults.standard.object(forKey: "extera_showSenderAvatars") as? Bool ?? true) {
                 switch peerData.peer.chatMainPeer {
-                case .group:
+                case .legacyGroup?:
                     senderAvatarPeer = author
-                case let .channel(channel):
+                case let .channel(channel)?:
                     if case .group = channel.info { senderAvatarPeer = author }
                 default:
                     break
