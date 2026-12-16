@@ -2,7 +2,7 @@ name: Capture exteraGram iOS simulator screenshots
 
 on:
   push:
-    branches: [extera/simulator-screenshots, extera/ios-native-20261214]
+    branches: [extera/simulator-screenshots, extera/ios-native-20261214, extera/retry-simulator-20261216]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ jobs:
   capture:
     name: iPhone 17 Pro simulator screenshot pass
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - name: Checkout the Swiftgram fork
         uses: actions/checkout@v4
@@ -49,9 +49,6 @@ jobs:
           done
           echo "::error::Metal toolchain did not become available"
           exit 1
-
-      - name: Install ccache
-        run: command -v ccache >/dev/null || brew install ccache
 
       - name: Restore Bazel cache
         uses: actions/cache/restore@v4
