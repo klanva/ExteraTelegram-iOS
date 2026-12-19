@@ -1,3 +1,4 @@
+import Foundation
 import SGGTranslate
 import SGLogging
 import SGSimpleSettings
@@ -65,6 +66,10 @@ func sgTranslationDebugFallback(backend: SGSimpleSettings.TranslationBackend, in
     sgTranslationDebugLog("[\(backend.rawValue)] attempting GTranslate fallback for \(inputLength) chars\(sgTranslationDebugLanguages(fromLang: fromLang, toLang: toLang))")
 }
 
+private func exteraShouldFallbackToGTranslate() -> Bool {
+    return !UserDefaults.standard.bool(forKey: "extera_disableGTranslateFallback")
+}
+
 func sgYandexTranslate(text: String, fromLang: String? = nil, toLang: String) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
     return yandexTranslate(text, toLang)
     |> map { translatedText in
@@ -122,6 +127,7 @@ func sgWrappedTranslateSingle(text: String, toLang: String, `default`: Signal<(S
         }
         |> `catch` { error in
             sgTranslationDebugError(backend: backend, inputLength: text.count, fromLang: nil, toLang: toLang, error: error)
+            guard exteraShouldFallbackToGTranslate() else { return .fail(error) }
             sgTranslationDebugFallback(backend: backend, inputLength: text.count, fromLang: nil, toLang: toLang)
             return sgGTranslate(text: text, toLang: toLang)
         }
@@ -132,6 +138,7 @@ func sgWrappedTranslateSingle(text: String, toLang: String, `default`: Signal<(S
         }
         |> `catch` { error in
             sgTranslationDebugError(backend: backend, inputLength: text.count, fromLang: nil, toLang: toLang, error: error)
+            guard exteraShouldFallbackToGTranslate() else { return .fail(error) }
             sgTranslationDebugFallback(backend: backend, inputLength: text.count, fromLang: nil, toLang: toLang)
             return sgGTranslate(text: text, toLang: toLang)
         }
@@ -178,6 +185,7 @@ func sgWrappedTranslateMultiple(texts: [(String, [MessageTextEntity])], toLang: 
         }
         |> `catch` { error in
             sgTranslationDebugError(backend: backend, inputLength: texts.reduce(0) { $0 + $1.0.count }, fromLang: nil, toLang: toLang, error: error)
+            guard exteraShouldFallbackToGTranslate() else { return .fail(error) }
             sgTranslationDebugFallback(backend: backend, inputLength: texts.reduce(0) { $0 + $1.0.count }, fromLang: nil, toLang: toLang)
             return sgGTranslate(texts: texts, toLang: toLang)
         }
@@ -188,6 +196,7 @@ func sgWrappedTranslateMultiple(texts: [(String, [MessageTextEntity])], toLang: 
         }
         |> `catch` { error in
             sgTranslationDebugError(backend: backend, inputLength: texts.reduce(0) { $0 + $1.0.count }, fromLang: nil, toLang: toLang, error: error)
+            guard exteraShouldFallbackToGTranslate() else { return .fail(error) }
             sgTranslationDebugFallback(backend: backend, inputLength: texts.reduce(0) { $0 + $1.0.count }, fromLang: nil, toLang: toLang)
             return sgGTranslate(texts: texts, toLang: toLang)
         }
@@ -249,6 +258,7 @@ func sgTranslateRawText(account: Account, text: String, fromLang: String?, toLan
         }
         |> `catch` { error in
             sgTranslationDebugError(backend: backend, inputLength: text.count, fromLang: fromLang, toLang: toLang, error: error)
+            guard exteraShouldFallbackToGTranslate() else { return .fail(error) }
             sgTranslationDebugFallback(backend: backend, inputLength: text.count, fromLang: fromLang, toLang: toLang)
             return sgGTranslate(text: text, fromLang: fromLang, toLang: toLang)
         }
@@ -259,6 +269,7 @@ func sgTranslateRawText(account: Account, text: String, fromLang: String?, toLan
     }
     |> `catch` { error in
         sgTranslationDebugError(backend: backend, inputLength: text.count, fromLang: fromLang, toLang: toLang, error: error)
+        guard exteraShouldFallbackToGTranslate() else { return .fail(error) }
         sgTranslationDebugFallback(backend: backend, inputLength: text.count, fromLang: fromLang, toLang: toLang)
         return sgGTranslate(text: text, fromLang: fromLang, toLang: toLang)
     }

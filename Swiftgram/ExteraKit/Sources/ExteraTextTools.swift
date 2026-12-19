@@ -168,6 +168,34 @@ public enum ExteraTextTools {
         return String(format: "%.1fK", Double(count) / 1000.0).replacingOccurrences(of: ".", with: ",")
     }
 
+    /// Detects `https://t.me/exteraSettings?s=<key>` links inside messages for in-chat preview cards.
+    public static func extractExteraSettingLink(from text: String) -> (key: String, title: String, url: String)? {
+        let pattern = #"https?://(?:t\.me|telegram\.me)/exteraSettings\?(?:[^ \n]*&)?(s|p)=([A-Za-z0-9_.-]+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)),
+              let fullR = Range(match.range, in: text),
+              let paramR = Range(match.range(at: 1), in: text),
+              let valR = Range(match.range(at: 2), in: text) else {
+            return nil
+        }
+        let param = String(text[paramR]).lowercased()
+        let key = String(text[valR])
+        let labels: [String: String] = [
+            "fonts": "Свои шрифты (Google Fonts)",
+            "inlinehighlights": "Подсветка цен, единиц и времени",
+            "wsproxy": "Встроенный WebSocket-прокси",
+            "feedtelegramnews": "Лента и «Новости» Telegram",
+            "eventtype": "Праздничные иконки и снег",
+            "messagemenu": "Меню сообщения exteraGram",
+            "inlinemathresult": "Инлайн-вычисления",
+            "inlinetimezones": "Часовые пояса",
+            "plugins": "Плагины JS и анализатор",
+            "avatarcorners": "Закругление аватарок"
+        ]
+        let title = param == "p" ? "Плагин: \(key)" : (labels[key.lowercased()] ?? "Настройка exteraGram: \(key)")
+        return (param == "p" ? "plugin:\(key)" : key, title, String(text[fullR]))
+    }
+
     /// Lightweight "Sent from ..." platform detector from media filename / mime / dimensions
     public static func detectPlatform(fileName: String?, mimeType: String?) -> String? {
         let name = (fileName ?? "").lowercased()

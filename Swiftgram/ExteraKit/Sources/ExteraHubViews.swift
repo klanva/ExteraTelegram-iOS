@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import AccountContext
 import Display
 import Postbox
@@ -387,33 +388,39 @@ struct ExteraHubRootView: View {
             }
 
             Section(header: Text("Настройки exteraGram")) {
-                navRow(title: "Основные", subtitle: "Перевод Yandex/Google, секунды, Zalgo, ускорение, архив, AdBlock", icon: "gearshape.fill", color: .gray) {
+                navRow(title: "Основные", subtitle: "Перевод Telegram/Apple/Yandex, страна номера, HTML, Zalgo, ускорение", icon: "gearshape.fill", color: .gray) {
                     sgNav?.push(title: "Основные") { ExteraGeneralSettingsView() }
                 }
-                navRow(title: "Внешний вид", subtitle: "Аватарки, заголовок, папки, счётчики, вкладки, Pill Stack", icon: "paintbrush.fill", color: .blue) {
+                navRow(title: "Внешний вид", subtitle: "Свои шрифты, аватарки, снег/праздники, папки, вкладки, Pill Stack", icon: "paintbrush.fill", color: .blue) {
                     sgNav?.push(title: "Внешний вид") { ExteraAppearanceSettingsView() }
                 }
-                navRow(title: "Чаты", subtitle: "Стикеры, хвостики, ✎ изм., пересылки, ответы, реакции, HD, видео", icon: "bubble.left.and.bubble.right.fill", color: .green) {
+                navRow(title: "Чаты", subtitle: "Подсветка цен/времени, очистка=удалить, без автора, стикеры, HD", icon: "bubble.left.and.bubble.right.fill", color: .green) {
                     sgNav?.push(title: "Чаты") { ExteraChatsSettingsView() }
                 }
             }
 
-            Section(header: Text("Инструменты exteraGram 13.2")) {
+            Section(header: Text("Инструменты exteraGram 13.4.6")) {
                 if let context {
-                    navRow(title: "Лента постов каналов", subtitle: "Единая хронологическая лента из всех каналов аккаунта", icon: "newspaper.fill", color: .indigo) {
+                    navRow(title: "Лента постов и Новости", subtitle: "Каналы, интересы, перевод постов и «Новости» Telegram", icon: "newspaper.fill", color: .indigo) {
                         sgNav?.push(title: "Лента каналов") { ExteraChannelFeedView(context: context) }
                     }
+                }
+                navRow(title: "Свои шрифты (Google Fonts)", subtitle: store.preferences.customFontFamily.isEmpty ? "Системный SF Pro · загрузка .ttf/.otf" : "Активен: \(store.preferences.customFontFamily)", icon: "textformat", color: .pink) {
+                    sgNav?.push(title: "Свои шрифты") { ExteraFontsManagerView() }
+                }
+                navRow(title: "WebSocket-прокси", subtitle: ExteraWSProxyEngine.shared.statusText, icon: "network.badge.shield.half.filled", color: .blue) {
+                    sgNav?.push(title: "WebSocket-прокси") { ExteraWSProxySettingsView() }
                 }
                 navRow(title: "ИИ-чат и роли без Premium", subtitle: "\(store.preferences.aiProvider.title) · \(store.preferences.aiModel)", icon: "sparkles", color: .purple) {
                     sgNav?.push(title: "ИИ exteraGram") { ExteraAIChatView(initialPrompt: nil) }
                 }
-                navRow(title: "Результаты вычислений", subtitle: "Калькулятор =, степени 2³, валюты TON/USD, часовые пояса", icon: "function", color: .teal) {
+                navRow(title: "Вычисления и подсветка", subtitle: "Цены, валюты (Coinbase), единицы, время, калькулятор =", icon: "function", color: .teal) {
                     sgNav?.push(title: "Инлайн-вычисления") { ExteraInlineResultsSettingsView() }
                 }
                 navRow(title: "Pill Stack · свои API-пилюли", subtitle: "Погода, курсы и любые JSON API", icon: "capsule.fill", color: .cyan) {
                     sgNav?.push(title: "Pill Stack") { ExteraPillStackEditorView() }
                 }
-                navRow(title: "Плагины JS и анализатор", subtitle: "Активно: \(pluginEngine.plugins.filter { $0.isInstalled && $0.isEnabled }.count) · JavaScriptCore", icon: "puzzlepiece.extension.fill", color: .orange) {
+                navRow(title: "Плагины JS (SDK v\(ExteraPluginAnalyzer.jsSDKVersion))", subtitle: store.preferences.pluginsSafeMode ? "Безопасный режим · проверьте виновника" : "Активно: \(pluginEngine.plugins.filter { $0.isInstalled && $0.isEnabled }.count) · Анализатор v\(ExteraPluginAnalyzer.version)", icon: "puzzlepiece.extension.fill", color: .orange) {
                     sgNav?.push(title: "Плагины JS") { ExteraPluginsManagerView() }
                 }
             }
@@ -447,7 +454,7 @@ struct ExteraHubRootView: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("exteraGram iOS (Telegram 13.2.1 · 13.2.2 features)")
+                    Text("exteraGram iOS 13.4.6 (Telegram-iOS · Liquid Glass)")
                         .font(.footnote.weight(.semibold))
                     Text("Нативный движок Telegram без AyuGram, без телеметрии и без платных подписок.")
                         .font(.caption)
@@ -459,11 +466,13 @@ struct ExteraHubRootView: View {
         .onAppear {
             Task { await pillEngine.refreshAll(prefs: store.preferences) }
             if let section = initialSection {
-                switch section {
+                switch section.lowercased() {
                 case "general": sgNav?.push(title: "Основные") { ExteraGeneralSettingsView() }
-                case "appearance", "avatarCorners": sgNav?.push(title: "Внешний вид") { ExteraAppearanceSettingsView() }
-                case "chats": sgNav?.push(title: "Чаты") { ExteraChatsSettingsView() }
-                case "feed":
+                case "appearance", "avatarcorners", "eventtype": sgNav?.push(title: "Внешний вид") { ExteraAppearanceSettingsView() }
+                case "fonts": sgNav?.push(title: "Свои шрифты") { ExteraFontsManagerView() }
+                case "wsproxy": sgNav?.push(title: "WebSocket-прокси") { ExteraWSProxySettingsView() }
+                case "chats", "messagemenu": sgNav?.push(title: "Чаты") { ExteraChatsSettingsView() }
+                case "feed", "feedtelegramnews":
                     if let context {
                         sgNav?.push(title: "Лента каналов") { ExteraChannelFeedView(context: context) }
                     }
@@ -471,8 +480,11 @@ struct ExteraHubRootView: View {
                 case "plugins": sgNav?.push(title: "Плагины JS") { ExteraPluginsManagerView() }
                 case "pills": sgNav?.push(title: "Pill Stack") { ExteraPillStackEditorView() }
                 case "relay": sgNav?.push(title: "Сервер уведомлений") { ExteraPushRelaySetupView() }
-                case "inlineMathResult", "inlineTimeZones": sgNav?.push(title: "Инлайн-вычисления") { ExteraInlineResultsSettingsView() }
-                default: break
+                case "inlinemathresult", "inlinetimezones", "inlinehighlights": sgNav?.push(title: "Инлайн-вычисления") { ExteraInlineResultsSettingsView() }
+                default:
+                    if section.lowercased().hasPrefix("plugin:") {
+                        sgNav?.push(title: "Плагины JS") { ExteraPluginsManagerView() }
+                    }
                 }
             }
         }
@@ -516,13 +528,14 @@ struct ExteraGeneralSettingsView: View {
 
     var body: some View {
         Form {
-            Section(header: Text("Перевод сообщений (без Premium)")) {
+            Section(header: Text("Перевод сообщений")) {
                 Picker("Сервис перевода", selection: $sg.translationBackend) {
-                    Text("Yandex").tag(SGSimpleSettings.TranslationBackend.yandex)
+                    Text("Telegram (сток)").tag(SGSimpleSettings.TranslationBackend.default)
+                    Text("Apple Translate (iOS)").tag(SGSimpleSettings.TranslationBackend.system)
+                    Text("Яндекс").tag(SGSimpleSettings.TranslationBackend.yandex)
                     Text("Google (GTranslate)").tag(SGSimpleSettings.TranslationBackend.gtranslate)
-                    Text("Apple Система").tag(SGSimpleSettings.TranslationBackend.system)
-                    Text("Telegram").tag(SGSimpleSettings.TranslationBackend.default)
                 }
+                Toggle("Не переключаться на Google при ошибке", isOn: $store.preferences.disableGTranslateFallback)
                 Toggle("Кнопка быстрого перевода в чате", isOn: $sg.quickTranslateButton)
                 Toggle("Расшифровка ГС через Apple Speech", isOn: $sg.transcriptionApple)
             }
@@ -532,6 +545,7 @@ struct ExteraGeneralSettingsView: View {
                 Toggle("Форматировать время с секундами (12:34:56)", isOn: $sg.secondsInMessages)
                 Toggle("Вибрация в приложении", isOn: $store.preferences.inAppVibration)
                 Toggle("Фильтр «Zalgo» в сообщениях", isOn: $store.preferences.filterZalgoEnabled)
+                Toggle("HTML-документы во встроенном браузере", isOn: $store.preferences.openHtmlInBrowser)
                 Toggle("AdBlock во встроенном браузере", isOn: $store.preferences.enableAdBlock)
             }
 
@@ -546,6 +560,7 @@ struct ExteraGeneralSettingsView: View {
             }
 
             Section(header: Text("Профиль")) {
+                Toggle("Страна номера телефона (флаг и название)", isOn: $store.preferences.showPhoneCountry)
                 Toggle("Относительное время онлайна (5 мин назад)", isOn: $store.preferences.relativeLastSeen)
                 Toggle("Скрыть номер телефона", isOn: $sg.hidePhoneInSettings)
                 Toggle("Показывать ID профиля", isOn: $sg.showProfileId)
@@ -595,6 +610,29 @@ struct ExteraAppearanceSettingsView: View {
                 }
                 .padding(.vertical, 4)
                 Toggle("Единое закругление (форумы как чаты)", isOn: $store.preferences.singleCornerRadius)
+            }
+
+            Section(header: Text("Шрифт и праздники (13.4.6)")) {
+                Button {
+                    sgNav?.push(title: "Свои шрифты") { ExteraFontsManagerView() }
+                } label: {
+                    HStack {
+                        Text("Свои шрифты (Google Fonts / TTF)").foregroundColor(.primary)
+                        Spacer()
+                        Text(store.preferences.customFontFamily.isEmpty ? "SF Pro" : store.preferences.customFontFamily)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                Picker("Праздничный режим", selection: $store.preferences.festiveEventType) {
+                    Text("Авто").tag(0)
+                    Text("Зима ❄️").tag(1)
+                    Text("День св. Валентина 💝").tag(2)
+                    Text("Хэллоуин 🎃").tag(3)
+                    Text("Выкл.").tag(4)
+                }
+                .onChange(of: store.preferences.festiveEventType) { val in
+                    sg.forceSnow = (val == 1)
+                }
             }
 
             Section(header: Text("Список чатов")) {
@@ -692,6 +730,8 @@ struct ExteraChatsSettingsView: View {
             }
 
             Section(header: Text("Сообщения")) {
+                Toggle("Предлагать удалить при очистке в редактировании", isOn: $store.preferences.deleteOnEmptyEdit)
+                Toggle("Подсветка и пересчёт цен, единиц и времени", isOn: $store.preferences.inlineHighlightsEnabled)
                 Toggle("Убрать хвостик у сообщений", isOn: $store.preferences.removeMessageTail)
                 Toggle("Заменить «изменено» иконкой ✎", isOn: $store.preferences.replaceEditedWithIcon)
                 Toggle("Показывать число пересылок (↪)", isOn: $store.preferences.showForwardsCount)
@@ -699,6 +739,8 @@ struct ExteraChatsSettingsView: View {
             }
 
             Section(header: Text("Меню сообщения exteraGram")) {
+                Toggle("В Избранное без автора", isOn: $store.preferences.showSaveNoAuthorAction)
+                Toggle("Удалить все мои сообщения (группа/тема)", isOn: $store.preferences.showDeleteOwnMessagesAction)
                 Toggle("Копировать фото", isOn: $store.preferences.showCopyPhotoAction)
                 Toggle("Снимок сообщения (Message Shot)", isOn: $store.preferences.showMessageShotAction)
                 Toggle("ИИ · Пересказать / Ответить", isOn: $store.preferences.showAIAction)
@@ -746,19 +788,41 @@ struct ExteraChatsSettingsView: View {
     }
 }
 
-// MARK: - Live Channel Feed (exteraGram Feed from Postbox)
+// MARK: - Live Channel Feed 13.4.6 (Telegram News toggle + Interests + Post Translation)
 
 struct ExteraChannelFeedView: View {
     let context: AccountContext
+    @ObservedObject private var store = ExteraConfigStore.shared
     @Environment(\.sgNavigation) private var sgNav
     @State private var posts: [ExteraFeedPost] = []
     @State private var isLoading = true
     @State private var filterQuery = ""
+    @State private var selectedInterest: String = "Все"
+    @State private var translatedPosts: [String: String] = [:]
+    @State private var translatingId: String?
+
+    private let interests: [(name: String, keywords: [String])] = [
+        ("Все", []),
+        ("Технологии", ["ios", "apple", "ai", "ии", "код", "python", "swift", "сервер", "приложен", "обновлен", "tech"]),
+        ("Новости", ["новост", "срочно", "сообща", "заявил", "итог", "мир", "росси"]),
+        ("Игры", ["игр", "steam", "ps5", "xbox", "fps", "релиз", "мод", "майнкрафт"]),
+        ("Крипта", ["ton", "btc", "usdt", "крипт", "курс", "доллар", "бирж"]),
+        ("Медиа", ["видео", "фильм", "музык", "трек", "фото", "мем"])
+    ]
 
     private var filteredPosts: [ExteraFeedPost] {
+        var list = posts
+        if selectedInterest != "Все",
+           let kws = interests.first(where: { $0.name == selectedInterest })?.keywords,
+           !kws.isEmpty {
+            list = list.filter { post in
+                let hay = (post.channelTitle + " " + post.text).lowercased()
+                return kws.contains { hay.contains($0) }
+            }
+        }
         let q = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return posts }
-        return posts.filter {
+        guard !q.isEmpty else { return list }
+        return list.filter {
             $0.channelTitle.lowercased().contains(q) || $0.text.lowercased().contains(q)
         }
     }
@@ -766,67 +830,136 @@ struct ExteraChannelFeedView: View {
     var body: some View {
         List {
             Section {
+                Toggle("Переключить на «Новости» от Telegram", isOn: $store.preferences.feedTelegramNews)
                 TextField("Поиск по ленте каналов…", text: $filterQuery)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(interests, id: \.name) { item in
+                            let active = selectedInterest == item.name
+                            Button {
+                                selectedInterest = item.name
+                            } label: {
+                                Text(item.name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(active ? .white : .primary)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .background(active ? Color.blue : Color(.secondarySystemGroupedBackground))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
                 Button {
                     reload()
                 } label: {
                     HStack {
                         Image(systemName: "arrow.clockwise")
-                        Text(isLoading ? "Загрузка постов…" : "Обновить ленту (\(posts.count))")
+                        Text(isLoading ? "Загрузка постов…" : "Обновить ленту (\(filteredPosts.count))")
                     }
                 }
             }
 
             if !isLoading && filteredPosts.isEmpty {
                 Section {
-                    Text("Нет загруженных постов каналов. Откройте пару каналов или обновите ленту.")
+                    Text("Нет постов по выбранному фильтру. Попробуйте сменить интерес или обновить ленту.")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
             } else {
                 ForEach(filteredPosts) { post in
-                    Button {
-                        openPost(post)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(post.channelTitle)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(.blue)
-                                Spacer()
-                                Text(formatTime(post.timestamp))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundColor(.secondary)
-                            }
-                            Text(post.text)
-                                .font(.body)
-                                .foregroundColor(.primary)
-                                .lineLimit(6)
-                            HStack(spacing: 12) {
-                                if post.hasMedia {
-                                    Label("Медиа", systemImage: "photo")
-                                        .font(.caption2)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            openPost(post)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(post.channelTitle)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(.blue)
+                                    Spacer()
+                                    Text(formatTime(post.timestamp))
+                                        .font(.caption2.monospacedDigit())
                                         .foregroundColor(.secondary)
                                 }
-                                if let views = post.viewCount {
-                                    Label(ExteraTextTools.formatCount(views, disableRounding: ExteraConfigStore.shared.preferences.disableNumberRounding), systemImage: "eye")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                                if let fwds = post.forwardCount, fwds > 0 {
-                                    Label("\(fwds)", systemImage: "arrowshape.turn.up.right")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
+                                Text(translatedPosts[post.id] ?? post.text)
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                    .lineLimit(7)
                             }
                         }
-                        .padding(.vertical, 4)
+                        .buttonStyle(.plain)
+
+                        HStack(spacing: 14) {
+                            if post.hasMedia {
+                                Label("Медиа", systemImage: "photo")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            if let views = post.viewCount {
+                                Label(ExteraTextTools.formatCount(views, disableRounding: store.preferences.disableNumberRounding), systemImage: "eye")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Button {
+                                translateFeedPost(post)
+                            } label: {
+                                Text(translatingId == post.id ? "…" : (translatedPosts[post.id] != nil ? "Оригинал" : "Перевести"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(.blue)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                openPost(post)
+                            } label: {
+                                Label("К посту", systemImage: "bubble.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(.vertical, 4)
                 }
             }
         }
         .listStyle(.insetGrouped)
         .onAppear { reload() }
+    }
+
+    private func translateFeedPost(_ post: ExteraFeedPost) {
+        if translatedPosts[post.id] != nil {
+            translatedPosts.removeValue(forKey: post.id)
+            return
+        }
+        translatingId = post.id
+        Task {
+            let targetLang: String
+            if #available(iOS 16.0, *) {
+                targetLang = Locale.current.language.languageCode?.identifier ?? "ru"
+            } else {
+                targetLang = Locale.current.languageCode ?? "ru"
+            }
+            let encoded = post.text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+            if let url = URL(string: "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=\(targetLang)&dt=t&q=\(encoded)"),
+               let (data, _) = try? await URLSession.shared.data(from: url),
+               let arr = try? JSONSerialization.jsonObject(with: data) as? [Any],
+               let sentences = arr.first as? [Any] {
+                let joined = sentences.compactMap { ($0 as? [Any])?.first as? String }.joined()
+                if !joined.isEmpty {
+                    await MainActor.run {
+                        translatedPosts[post.id] = joined
+                    }
+                }
+            }
+            await MainActor.run {
+                translatingId = nil
+            }
+        }
     }
 
     private func reload() {
@@ -995,18 +1128,28 @@ struct ExteraInlineResultsSettingsView: View {
 
     var body: some View {
         Form {
-            Section(header: Text("Инлайн-вычисления (v13.2.2)")) {
+            Section(header: Text("Инлайн-вычисления и подсветка (13.4.6)")) {
+                Toggle("Подсветка цен, единиц и времени в сообщениях", isOn: $store.preferences.inlineHighlightsEnabled)
                 Toggle("Калькулятор и степени (2³, expr=)", isOn: $store.preferences.inlineMathEnabled)
-                Toggle("Валюты (USD, EUR, RUB, TON, GRAM)", isOn: $store.preferences.inlineCurrencyEnabled)
+                Toggle("Валюты (Coinbase: USD, EUR, RUB, TON, BTC)", isOn: $store.preferences.inlineCurrencyEnabled)
                 Toggle("Единицы измерения (км, °C, ГБ)", isOn: $store.preferences.inlineUnitsEnabled)
                 Toggle("Часовые пояса (город или страна)", isOn: $store.preferences.inlineTimeZonesEnabled)
-                TextField("Тест: 2³ + 10 или 50 usd to rub", text: $playgroundInput)
+                TextField("Тест: 2³ + 10 или $49.99, 70 кг, 18:00 UTC", text: $playgroundInput)
                 if let res = inlineEngine.evaluate(playgroundInput, prefs: store.preferences) {
                     HStack {
                         Image(systemName: res.symbolName).foregroundColor(.blue)
                         Text(res.displayTitle).font(.subheadline.weight(.semibold))
                         Spacer()
                         Text(res.subtitle).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                let highlights = inlineEngine.extractHighlights(from: playgroundInput)
+                ForEach(highlights) { hl in
+                    HStack {
+                        Image(systemName: hl.symbolName).foregroundColor(.teal)
+                        Text(hl.matchedText).font(.subheadline)
+                        Spacer()
+                        Text(hl.primaryConversion).font(.subheadline.weight(.semibold)).foregroundColor(.teal)
                     }
                 }
             }
@@ -1186,14 +1329,17 @@ struct ExteraAIChatView: View {
     }
 }
 
-// MARK: - JS Plugins Manager with v13.2.2 Static Security Analyzer
+// MARK: - JS Plugins Manager 13.4.6 (Safe Mode Culprit + Independent Analyzer + Catalog + File Import)
 
 struct ExteraPluginsManagerView: View {
     @ObservedObject private var store = ExteraConfigStore.shared
     @ObservedObject private var engine = ExteraJSPluginEngine.shared
+    @Environment(\.sgNavigation) private var sgNav
+    @State private var showJSFileImporter = false
     @State private var customSource = """
     const __id__ = "custom.zap";
     const __name__ = "Молнии";
+    const __icon__ = "⚡️";
     const __description__ = "Команда /zap <текст> добавляет ⚡️";
     const __version__ = "1.0";
     function onSendMessage(text) {
@@ -1206,55 +1352,139 @@ struct ExteraPluginsManagerView: View {
 
     var body: some View {
         Form {
-            Section {
+            if store.preferences.pluginsSafeMode || engine.lastCrashReport != nil {
+                Section(header: Text("Безопасный режим")) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(
+                            engine.lastCrashReport != nil
+                                ? "Виновник сбоя: \(engine.lastCrashReport!.pluginName)"
+                                : "Безопасный режим активен",
+                            systemImage: "exclamationmark.shield.fill"
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.orange)
+                        if let reason = engine.lastCrashReport?.reason {
+                            Text(reason)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Text("Список плагинов ниже полностью доступен — можно отключить проблемный плагин и вернуться к работе.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 2)
+
+                    Button("Отключить виновника и выйти из безопасного режима") {
+                        engine.disableCulpritAndExitSafeMode()
+                    }
+                }
+            }
+
+            Section(header: Text("Движок и анализатор (13.4.6)")) {
                 Toggle("Движок JS-плагинов (JavaScriptCore)", isOn: $store.preferences.pluginsEnabled)
                 Toggle("Безопасный режим", isOn: $store.preferences.pluginsSafeMode)
                 Toggle("Статический анализ перед установкой", isOn: $store.preferences.pluginsStaticAnalysis)
+                HStack {
+                    Text("JS SDK / Анализатор")
+                    Spacer()
+                    Text("v\(ExteraPluginAnalyzer.jsSDKVersion) · v\(ExteraPluginAnalyzer.version)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
             }
 
-            Section(header: Text("Установленные")) {
+            Section(header: Text("Установленные (\(engine.plugins.filter(\.isInstalled).count))")) {
                 ForEach(engine.plugins.filter(\.isInstalled)) { plugin in
-                    Toggle(isOn: Binding(
-                        get: { plugin.isEnabled },
-                        set: { engine.setEnabled(id: plugin.id, enabled: $0) }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(plugin.name) v\(plugin.version)")
-                                .font(.subheadline.weight(.semibold))
-                            Text(plugin.description)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                    HStack(spacing: 10) {
+                        Text(plugin.icon).font(.title3)
+                        Button {
+                            sgNav?.push(title: plugin.name) { ExteraSinglePluginSettingsView(plugin: plugin) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(plugin.name) v\(plugin.version)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.primary)
+                                Text(plugin.description)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { plugin.isEnabled },
+                            set: { engine.setEnabled(id: plugin.id, enabled: $0) }
+                        ))
+                        .labelsHidden()
+                    }
+                    .padding(.vertical, 2)
+                }
+                .onDelete { offsets in
+                    let installed = engine.plugins.filter(\.isInstalled)
+                    for idx in offsets {
+                        let target = installed[idx]
+                        if !target.isBuiltIn {
+                            engine.removeCustom(id: target.id)
                         }
                     }
                 }
             }
 
             let catalog = engine.plugins.filter { !$0.isInstalled }
-            if !catalog.isEmpty {
-                Section(header: Text("Каталог плагинов")) {
-                    ForEach(catalog) { plugin in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(plugin.name).font(.subheadline.weight(.semibold))
-                                Text(plugin.description).font(.caption).foregroundColor(.secondary)
+            Section(header: Text("Каталог плагинов")) {
+                Button {
+                    if let url = URL(string: ExteraJSPluginEngine.repoChannelURL) {
+                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                    }
+                } label: {
+                    Label("Подписаться на канал репозитория (@exteraPlugins)", systemImage: "paperplane.circle.fill")
+                }
+
+                ForEach(catalog) { plugin in
+                    HStack(spacing: 10) {
+                        Text(plugin.icon).font(.title3)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(plugin.name).font(.subheadline.weight(.semibold))
+                            Text(plugin.description).font(.caption).foregroundColor(.secondary)
+                            HStack(spacing: 8) {
+                                Label(ExteraTextTools.formatCount(plugin.viewsCount, disableRounding: false), systemImage: "eye")
+                                Text(plugin.author)
                             }
-                            Spacer()
-                            Button("Ставить") {
-                                engine.installBuiltIn(id: plugin.id)
-                            }
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button("Ставить") {
+                            engine.installBuiltIn(id: plugin.id)
                         }
                     }
                 }
             }
 
             Section(header: Text("Установить свой JS-плагин")) {
+                Button {
+                    showJSFileImporter = true
+                } label: {
+                    Label("Импортировать файл .js из Файлов", systemImage: "doc.badge.plus")
+                }
+
                 TextEditor(text: $customSource)
                     .font(.system(.caption, design: .monospaced))
                     .frame(minHeight: 150)
-                Button("Проверить анализатором безопасности") {
+
+                Button("Проверить анализатором v\(ExteraPluginAnalyzer.version)") {
                     analysisReport = engine.analyzeSecurity(sourceCode: customSource)
                 }
+
                 if let report = analysisReport {
+                    HStack {
+                        Text("Уровень риска")
+                        Spacer()
+                        Text(report.riskLevel.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(report.riskLevel == .safe ? .green : (report.riskLevel == .moderate ? .orange : .red))
+                    }
                     ForEach(report.capabilities, id: \.self) { cap in
                         Label(cap, systemImage: "checkmark.shield")
                             .font(.caption)
@@ -1266,14 +1496,45 @@ struct ExteraPluginsManagerView: View {
                             .foregroundColor(.orange)
                     }
                 }
+
                 Button("Установить плагин") {
                     switch engine.installCustom(sourceCode: customSource) {
-                    case .success(let p): statusMsg = "Установлен: \(p.name)"
+                    case .success(let p): statusMsg = "Установлен: \(p.icon) \(p.name)"
                     case .failure(let err): statusMsg = "Ошибка: \(err.localizedDescription)"
                     }
                 }
                 if let statusMsg {
                     Text(statusMsg).font(.caption).foregroundColor(.secondary)
+                }
+            }
+
+            if !engine.logs.isEmpty {
+                Section(header: Text("Журнал плагинов")) {
+                    ForEach(engine.logs.prefix(12)) { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.pluginId)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundColor(entry.isError ? .red : .secondary)
+                            Text(entry.message)
+                                .font(.caption)
+                                .foregroundColor(entry.isError ? .red : .primary)
+                        }
+                    }
+                }
+            }
+        }
+        .fileImporter(
+            isPresented: $showJSFileImporter,
+            allowedContentTypes: [.javaScript, .plainText, .sourceCode],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                if let text = try? String(contentsOf: url, encoding: .utf8) {
+                    customSource = text
+                    analysisReport = engine.analyzeSecurity(sourceCode: text)
+                    statusMsg = "Загружен файл \(url.lastPathComponent) — проверьте отчёт и нажмите «Установить»"
                 }
             }
         }

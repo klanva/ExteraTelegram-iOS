@@ -23,11 +23,79 @@ public struct ExteraInlineResult: Equatable {
     }
 }
 
-/// Faithful port of exteraGram 13.2.2 live input results:
+public struct ExteraInlineHighlight: Identifiable, Equatable {
+    public let id: String
+    public let kind: ExteraInlineResultKind
+    public let matchedText: String
+    public let primaryConversion: String
+    public let alternatives: [String]
+    public let symbolName: String
+
+    public init(id: String, kind: ExteraInlineResultKind, matchedText: String, primaryConversion: String, alternatives: [String], symbolName: String) {
+        self.id = id
+        self.kind = kind
+        self.matchedText = matchedText
+        self.primaryConversion = primaryConversion
+        self.alternatives = alternatives
+        self.symbolName = symbolName
+    }
+}
+
+/// Live exchange rates cache backed by Coinbase API (`api.coinbase.com/v2/exchange-rates?currency=USD`, exact exteraGram 13.4.6 source).
+public final class ExteraRatesCache {
+    public static let shared = ExteraRatesCache()
+    private let lock = NSLock()
+    private var cachedRatesToRUB: [String: Double] = ExteraInlineEngine.defaultRatesToRUB
+    private var lastFetchAt: Date = .distantPast
+
+    public var currentRatesToRUB: [String: Double] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cachedRatesToRUB
+    }
+
+    public func refreshIfNeeded() async {
+        let shouldFetch: Bool = {
+            lock.lock()
+            defer { lock.unlock() }
+            return Date().timeIntervalSince(lastFetchAt) > 1800
+        }()
+        guard shouldFetch, let url = URL(string: "https://api.coinbase.com/v2/exchange-rates?currency=USD") else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let dataObj = root["data"] as? [String: Any],
+                  let rawRates = dataObj["rates"] as? [String: String],
+                  let rubPerUsd = Double(rawRates["RUB"] ?? ""), rubPerUsd > 0 else {
+                return
+            }
+            var updated = ExteraInlineEngine.defaultRatesToRUB
+            updated["RUB"] = 1.0
+            updated["USD"] = rubPerUsd
+            updated["USDT"] = rubPerUsd
+            for code in ["EUR", "GBP", "CNY", "KZT", "BYN", "UAH", "TRY", "JPY", "TON", "BTC", "ETH"] {
+                if let perUsd = Double(rawRates[code] ?? ""), perUsd > 0 {
+                    updated[code] = rubPerUsd / perUsd
+                }
+            }
+            lock.lock()
+            cachedRatesToRUB = updated
+            lastFetchAt = Date()
+            lock.unlock()
+        } catch {
+            // Keep cached fallback rates silently
+        }
+    }
+}
+
+/// Faithful port of exteraGram 13.4.6 live input results & message inline highlights:
 /// - Math with trailing `=` and superscript powers (`2³`, `5²`, `10⁶`)
-/// - Currencies including TON & GRAM (`100 usd to rub`, `10 ton`)
+/// - Currencies including TON, BTC, ETH & GRAM via live Coinbase rates
 /// - Units (`25 c to f`, `10 km to mi`, `512 mb to gb`)
-/// - World Time Zones by city OR country name (`time tokyo`, `время япония`, `time usa`)
+/// - World Time Zones & in-message price/unit/time highlight extraction
 public struct ExteraInlineEngine {
     public static let defaultRatesToRUB: [String: Double] = [
         "RUB": 1.0,
@@ -39,16 +107,160 @@ public struct ExteraInlineEngine {
         "BYN": 28.4,
         "UAH": 2.25,
         "TRY": 2.70,
+        "JPY": 0.61,
         "USDT": 92.5,
         "TON": 485.0,
         "GRAM": 0.45,
+        "ETH": 310_000.0,
         "BTC": 8_600_000.0
     ]
 
     private let ratesToRUB: [String: Double]
 
-    public init(ratesToRUB: [String: Double] = ExteraInlineEngine.defaultRatesToRUB) {
+    public init(ratesToRUB: [String: Double] = ExteraRatesCache.shared.currentRatesToRUB) {
         self.ratesToRUB = ratesToRUB
+    }
+
+    /// Scans any message text for prices/currencies, physical units, and timezone-tagged times (exteraGram 13.4.6 inlineHighlights).
+    public func extractHighlights(from text: String, localTimeZone: TimeZone = .current) -> [ExteraInlineHighlight] {
+        guard !text.isEmpty else { return [] }
+        var results: [ExteraInlineHighlight] = []
+        var seen = Set<String>()
+
+        // 1. Prefix-symbol prices: $49.99, €120, £15, ¥500
+        let prefixCurrencyPattern = #"(\$|€|£|¥)\s*(\d+(?:[ \u00A0]\d{3})*(?:[.,]\d{1,4})?)"#
+        if let rx = try? NSRegularExpression(pattern: prefixCurrencyPattern) {
+            for m in rx.matches(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)) {
+                guard let fullR = Range(m.range, in: text),
+                      let symR = Range(m.range(at: 1), in: text),
+                      let numR = Range(m.range(at: 2), in: text) else { continue }
+                let matched = String(text[fullR])
+                let numStr = String(text[numR]).replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{00A0}", with: "").replacingOccurrences(of: ",", with: ".")
+                guard let amt = Double(numStr), amt > 0 else { continue }
+                let code = normalizeCurrency(String(text[symR]))
+                if let hl = buildCurrencyHighlight(matched: matched, amount: amt, code: code), seen.insert(hl.id).inserted {
+                    results.append(hl)
+                }
+            }
+        }
+
+        // 2. Suffix-symbol/code prices: 1500 ₽, 100 USD, 12.5 TON, 5000 ₸, 200 ₴
+        let suffixCurrencyPattern = #"(?<![\w.])(\d+(?:[ \u00A0]\d{3})*(?:[.,]\d{1,4})?)\s*(₽|₸|₴|€|\$|£|¥|USD|EUR|RUB|GBP|CNY|KZT|BYN|UAH|TRY|USDT|TON|BTC|ETH)\b"#
+        if let rx = try? NSRegularExpression(pattern: suffixCurrencyPattern, options: [.caseInsensitive]) {
+            for m in rx.matches(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)) {
+                guard let fullR = Range(m.range, in: text),
+                      let numR = Range(m.range(at: 1), in: text),
+                      let codeR = Range(m.range(at: 2), in: text) else { continue }
+                let matched = String(text[fullR])
+                let numStr = String(text[numR]).replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{00A0}", with: "").replacingOccurrences(of: ",", with: ".")
+                guard let amt = Double(numStr), amt > 0 else { continue }
+                let code = normalizeCurrency(String(text[codeR]))
+                if let hl = buildCurrencyHighlight(matched: matched, amount: amt, code: code), seen.insert(hl.id).inserted {
+                    results.append(hl)
+                }
+            }
+        }
+
+        // 3. Physical units: 15 km, 72 кг, 25 °C, 98.6 °F, 512 GB, 6 ft
+        let unitPattern = #"(?<![\w.])(-?\d+(?:[.,]\d{1,2})?)\s*(km|км|mi|ft|cm|см|kg|кг|lb|°c|°f|mb|мб|gb|гб|tb|тб)\b"#
+        if let rx = try? NSRegularExpression(pattern: unitPattern, options: [.caseInsensitive]) {
+            for m in rx.matches(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)) {
+                guard let fullR = Range(m.range, in: text),
+                      let numR = Range(m.range(at: 1), in: text),
+                      let unitR = Range(m.range(at: 2), in: text) else { continue }
+                let matched = String(text[fullR])
+                guard let val = Double(String(text[numR]).replacingOccurrences(of: ",", with: ".")) else { continue }
+                let src = normalizeUnit(String(text[unitR]))
+                let dst = defaultCounterpart(src)
+                if let conv = convertUnit(val, from: src, to: dst) {
+                    let primary = "\(formatNumber(conv)) \(dst)"
+                    let hl = ExteraInlineHighlight(
+                        id: "unit:\(matched.lowercased())",
+                        kind: .unit,
+                        matchedText: matched,
+                        primaryConversion: primary,
+                        alternatives: ["\(formatNumber(val)) \(src) = \(primary)"],
+                        symbolName: "ruler"
+                    )
+                    if seen.insert(hl.id).inserted { results.append(hl) }
+                }
+            }
+        }
+
+        // 4. Time with timezone: 14:30 MSK, 9:00 PM EST, 18:00 UTC, 10:15 CET, 21:00 JST
+        let timePattern = #"\b(\d{1,2}):(\d{2})(?:\s*(AM|PM))?\s*(MSK|МСК|UTC|GMT|EST|EDT|PST|PDT|CET|CEST|JST|KST|BST|IST)\b"#
+        if let rx = try? NSRegularExpression(pattern: timePattern, options: [.caseInsensitive]) {
+            let tzOffsets: [String: Int] = [
+                "MSK": 3, "МСК": 3, "UTC": 0, "GMT": 0,
+                "EST": -5, "EDT": -4, "PST": -8, "PDT": -7,
+                "CET": 1, "CEST": 2, "JST": 9, "KST": 9, "BST": 1, "IST": 5
+            ]
+            for m in rx.matches(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)) {
+                guard let fullR = Range(m.range, in: text),
+                      let hR = Range(m.range(at: 1), in: text),
+                      let minR = Range(m.range(at: 2), in: text),
+                      let tzR = Range(m.range(at: 4), in: text),
+                      var hour = Int(text[hR]),
+                      let minute = Int(text[minR]),
+                      minute < 60 else { continue }
+                if let ampmR = Range(m.range(at: 3), in: text) {
+                    let ampm = text[ampmR].uppercased()
+                    if ampm == "PM" && hour < 12 { hour += 12 }
+                    if ampm == "AM" && hour == 12 { hour = 0 }
+                }
+                guard hour < 24 else { continue }
+                let tzCode = text[tzR].uppercased()
+                guard let srcOffsetHours = tzOffsets[tzCode],
+                      let srcTZ = TimeZone(secondsFromGMT: srcOffsetHours * 3600) else { continue }
+
+                var cal = Calendar(identifier: .gregorian)
+                cal.timeZone = srcTZ
+                var comps = cal.dateComponents([.year, .month, .day], from: Date())
+                comps.hour = hour
+                comps.minute = minute
+                guard let date = cal.date(from: comps) else { continue }
+
+                let df = DateFormatter()
+                df.locale = Locale(identifier: "ru_RU")
+                df.timeZone = localTimeZone
+                df.dateFormat = "HH:mm"
+                let localStr = df.string(from: date)
+                let matched = String(text[fullR])
+                let localAbbr = localTimeZone.abbreviation(for: date) ?? "местн."
+                let hl = ExteraInlineHighlight(
+                    id: "tz:\(matched.lowercased())",
+                    kind: .timeZone,
+                    matchedText: matched,
+                    primaryConversion: "\(localStr) (\(localAbbr))",
+                    alternatives: ["Ваше время: \(localStr) (\(localTimeZone.identifier))"],
+                    symbolName: "clock"
+                )
+                if seen.insert(hl.id).inserted { results.append(hl) }
+            }
+        }
+
+        return results
+    }
+
+    private func buildCurrencyHighlight(matched: String, amount: Double, code: String) -> ExteraInlineHighlight? {
+        guard let srcRate = ratesToRUB[code], srcRate > 0 else { return nil }
+        let rub = amount * srcRate
+        let targets: [String] = code == "RUB" ? ["USD", "EUR", "TON"] : (code == "USD" ? ["RUB", "EUR", "TON"] : ["RUB", "USD", "EUR"])
+        var alts: [String] = []
+        for dst in targets {
+            if let r = ratesToRUB[dst], r > 0 {
+                alts.append("\(formatNumber(rub / r)) \(dst)")
+            }
+        }
+        guard let primary = alts.first else { return nil }
+        return ExteraInlineHighlight(
+            id: "cur:\(code):\(Int((amount * 100).rounded()))",
+            kind: .currency,
+            matchedText: matched,
+            primaryConversion: primary,
+            alternatives: alts,
+            symbolName: "banknote"
+        )
     }
 
     public func evaluate(_ rawInput: String, prefs: ExteraPreferences = ExteraConfigStore.shared.preferences) -> ExteraInlineResult? {
@@ -106,6 +318,10 @@ public struct ExteraInlineEngine {
         case "$": return "USD"
         case "€": return "EUR"
         case "₽": return "RUB"
+        case "£": return "GBP"
+        case "¥": return "JPY"
+        case "₸": return "KZT"
+        case "₴": return "UAH"
         default: return raw.uppercased()
         }
     }

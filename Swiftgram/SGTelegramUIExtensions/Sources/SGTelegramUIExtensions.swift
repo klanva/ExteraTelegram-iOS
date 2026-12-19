@@ -5,6 +5,7 @@ import UndoUI
 import ExteraKit
 //
 import AccountContext
+import AlertUI
 import ContactListUI
 import ContextUI
 import Display
@@ -208,6 +209,145 @@ func exteraAppendContextMenuActions(
         ?? "exteraGram"
     let authorName = message.author.flatMap(EnginePeer.init)?.compactDisplayTitle ?? chatTitle
     let messageDate = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
+
+    if prefs.showSaveNoAuthorAction {
+        sgActions.append(.action(ContextMenuActionItem(text: "В Избранное без автора", icon: { theme in
+            return generateTintedImage(image: UIImage(systemName: "bookmark.fill"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            interfaceInteraction.forwardMessages([message], "forwardMessagesToCloudWithNoNames")
+            f(.dismissWithoutContent)
+        })))
+    }
+
+    if prefs.inlineHighlightsEnabled && !rawText.isEmpty {
+        let highlights = ExteraInlineEngine().extractHighlights(from: rawText)
+        if !highlights.isEmpty {
+            sgActions.append(.action(ContextMenuActionItem(text: "Пересчитать (\(highlights.count))", icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: "arrow.left.arrow.right.circle"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                let controller = makeExteraHighlightsController(
+                    presentationData: presentationData,
+                    presentationDataSignal: context.sharedContext.presentationData,
+                    highlights: highlights
+                )
+                controllerInteraction.navigationController()?.pushViewController(controller)
+                f(.default)
+            })))
+        }
+    }
+
+    if let settingLink = ExteraTextTools.extractExteraSettingLink(from: rawText) {
+        sgActions.append(.action(ContextMenuActionItem(text: settingLink.title, icon: { theme in
+            return generateTintedImage(image: UIImage(systemName: "slider.horizontal.3"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            let controller = makeExteraHubController(
+                context: context,
+                presentationData: presentationData,
+                presentationDataSignal: context.sharedContext.presentationData,
+                initialSection: settingLink.key
+            )
+            controllerInteraction.navigationController()?.pushViewController(controller)
+            f(.default)
+        })))
+    }
+
+    if prefs.pluginsEnabled && !prefs.pluginsSafeMode && !rawText.isEmpty {
+        let jsActions = ExteraJSPluginEngine.shared.messageMenuActions(for: rawText)
+        for jsAction in jsActions.prefix(3) {
+            sgActions.append(.action(ContextMenuActionItem(text: jsAction.title, icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: jsAction.icon) ?? UIImage(systemName: "puzzlepiece.extension"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                if let res = jsAction.resultText, !res.isEmpty {
+                    UIPasteboard.general.string = res
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    context.sharedContext.presentGlobalController(
+                        UndoOverlayController(
+                            presentationData: presentationData,
+                            content: .copy(text: "\(jsAction.pluginName): \(res)"),
+                            elevatedLayout: false,
+                            action: { _ in return false }
+                        ),
+                        nil
+                    )
+                }
+                f(.default)
+            })))
+        }
+    }
+
+    if prefs.showDeleteOwnMessagesAction,
+       (message.id.peerId.namespace == Namespaces.Peer.CloudGroup || message.id.peerId.namespace == Namespaces.Peer.CloudChannel) {
+        let isGroupOrSupergroup: Bool
+        if let peer = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = peer.info {
+            isGroupOrSupergroup = false
+        } else {
+            isGroupOrSupergroup = true
+        }
+        if isGroupOrSupergroup {
+            sgActions.append(.action(ContextMenuActionItem(text: "Удалить все мои сообщения", textColor: .destructive, icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: "trash.fill"), color: theme.actionSheet.destructiveActionTextColor)
+            }, action: { _, f in
+                let myPeerId = context.account.peerId
+                let targetPeerId = message.id.peerId
+                let needThreadFilter: Bool
+                let threadId: Int64?
+                switch chatPresentationInterfaceState.chatLocation {
+                case let .replyThread(replyThreadMessage):
+                    needThreadFilter = true
+                    threadId = replyThreadMessage.threadId
+                default:
+                    needThreadFilter = false
+                    threadId = nil
+                }
+                let _ = (context.account.postbox.transaction { transaction -> [MessageId] in
+                    var ids: [MessageId] = []
+                    transaction.withAllMessages(peerId: targetPeerId, reversed: true) { m in
+                        if ids.count >= 500 { return false }
+                        if m.author?.id == myPeerId {
+                            if needThreadFilter && m.threadId != threadId { return true }
+                            if m.media.contains(where: { $0 is TelegramMediaAction }) { return true }
+                            ids.append(m.id)
+                        }
+                        return true
+                    }
+                    return ids
+                } |> deliverOnMainQueue).start(next: { ids in
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    guard !ids.isEmpty else {
+                        context.sharedContext.presentGlobalController(
+                            UndoOverlayController(
+                                presentationData: presentationData,
+                                content: .info(title: nil, text: "Ваших сообщений в кэше этого чата не найдено", timeout: 2.5, customUndoText: nil),
+                                elevatedLayout: false,
+                                action: { _ in return false }
+                            ),
+                            nil
+                        )
+                        return
+                    }
+                    let scopeLabel = needThreadFilter ? "этой теме" : "этой группе"
+                    let alert = textAlertController(
+                        context: context,
+                        title: "Удалить все мои сообщения?",
+                        text: "Найдено \(ids.count) ваших сообщений в \(scopeLabel). Они будут удалены для всех.",
+                        actions: [
+                            TextAlertAction(type: .genericAction, title: "Отмена", action: {}),
+                            TextAlertAction(type: .destructiveAction, title: "Удалить (\(ids.count))", action: {
+                                let _ = context.engine.messages.deleteMessagesInteractively(
+                                    messageIds: ids,
+                                    type: .forEveryone
+                                ).startStandalone()
+                            })
+                        ]
+                    )
+                    controllerInteraction.presentController(alert, nil)
+                })
+                f(.default)
+            })))
+        }
+    }
 
     if prefs.showCopyPhotoAction && message.media.contains(where: { $0 is TelegramMediaImage }) {
         sgActions.append(.action(ContextMenuActionItem(text: "Копировать фото", icon: { theme in

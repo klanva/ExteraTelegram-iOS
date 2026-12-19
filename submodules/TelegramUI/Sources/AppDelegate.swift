@@ -364,6 +364,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         precondition(!testIsLaunched)
         testIsLaunched = true
         NSLog("[SG.Launch] didFinishLaunching") // MARK: Swiftgram
+        ExteraFontsEngine.shared.registerAllSavedFontsOnLaunch()
+        ExteraWSProxyEngine.shared.startIfEnabled()
+        Task.detached { await ExteraRatesCache.shared.refreshIfNeeded() }
         
         let _ = voipTokenPromise.get().start(next: { token in
             self.voipDeviceToken.set(.single(token))

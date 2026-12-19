@@ -2012,6 +2012,8 @@ extension ChatControllerImpl {
                     switch (mode) {
                         case "forwardMessagesToCloudWithNoNamesAndOpen":
                             strongSelf.forwardMessagesToCloud(messageIds: forwardMessageIds, removeNames: true, openCloud: true)
+                        case "forwardMessagesToCloudWithNoNames":
+                            strongSelf.forwardMessagesToCloud(messageIds: forwardMessageIds, removeNames: true, openCloud: false)
                         case "forwardMessagesToCloud":
                             strongSelf.forwardMessagesToCloud(messageIds: forwardMessageIds, removeNames: false, openCloud: false)
                         case "forwardMessagesWithNoNames":
@@ -2228,6 +2230,33 @@ extension ChatControllerImpl {
                         }
                     }) {
                     } else {
+                        let offerDelete = UserDefaults.standard.object(forKey: "extera_deleteOnEmptyEdit") == nil
+                            || UserDefaults.standard.bool(forKey: "extera_deleteOnEmptyEdit")
+                        if offerDelete {
+                            strongSelf.present(
+                                textAlertController(
+                                    context: strongSelf.context,
+                                    updatedPresentationData: strongSelf.updatedPresentationData,
+                                    title: "Удалить сообщение?",
+                                    text: "Текст сообщения очищен. Удалить это сообщение?",
+                                    actions: [
+                                        TextAlertAction(type: .genericAction, title: "Отмена", action: {}),
+                                        TextAlertAction(type: .destructiveAction, title: "Удалить", action: { [weak strongSelf] in
+                                            guard let strongSelf else { return }
+                                            strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, {
+                                                $0.updatedInterfaceState({ $0.withUpdatedEditMessage(nil) })
+                                            })
+                                            let _ = strongSelf.context.engine.messages.deleteMessagesInteractively(
+                                                messageIds: [editMessage.messageId],
+                                                type: .forEveryone
+                                            ).startStandalone()
+                                        })
+                                    ]
+                                ),
+                                in: .window(.root)
+                            )
+                            return
+                        }
                         if strongSelf.recordingModeFeedback == nil {
                             strongSelf.recordingModeFeedback = HapticFeedback()
                             strongSelf.recordingModeFeedback?.prepareError()

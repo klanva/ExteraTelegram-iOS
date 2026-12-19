@@ -16,9 +16,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXTERAKIT_CORE_SOURCES = [
+    "Swiftgram/ExteraKit/Sources/ExteraWSProxyEngine.swift",
     "Swiftgram/ExteraKit/Sources/ExteraConfig.swift",
     "Swiftgram/ExteraKit/Sources/ExteraInlineEngine.swift",
     "Swiftgram/ExteraKit/Sources/ExteraTextTools.swift",
+    "Swiftgram/ExteraKit/Sources/ExteraPhoneCountry.swift",
     "Swiftgram/ExteraKit/Sources/ExteraPillStackEngine.swift",
     "Swiftgram/ExteraKit/Sources/ExteraAIEngine.swift",
     "Swiftgram/ExteraKit/Sources/ExteraJSPluginEngine.swift",
@@ -62,6 +64,8 @@ def run_exterakit_tests() -> None:
             "JavaScriptCore",
             "-framework",
             "CryptoKit",
+            "-framework",
+            "Network",
             *srcs,
             "-o",
             str(out_bin),

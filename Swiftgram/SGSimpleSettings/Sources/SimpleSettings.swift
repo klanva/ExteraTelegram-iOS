@@ -328,7 +328,7 @@ public class SGSimpleSettings {
         Keys.dismissedSGSuggestions.rawValue: [],
         Keys.duckyAppIconAvailable.rawValue: true,
         Keys.transcriptionBackend.rawValue: TranscriptionBackend.default.rawValue,
-        Keys.translationBackend.rawValue: TranslationBackend.yandex.rawValue,
+        Keys.translationBackend.rawValue: TranslationBackend.default.rawValue,
         Keys.translatorLogsExpiration.rawValue: 0.0,
         Keys.customAppBadge.rawValue: "",
         Keys.canUseNY.rawValue: false,

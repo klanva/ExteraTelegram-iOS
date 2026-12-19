@@ -83,9 +83,18 @@ public enum ExteraPushRelayBridge {
             return (item.name.lowercased(), v)
         })
 
-        // Support `https://t.me/exteraSettings?s=inlineMathResult`
-        if (host == "t.me" || host == "telegram.me") && url.path.lowercased().contains("exterasettings") {
-            return .openSetting(key: query["s"] ?? "")
+        // Support `https://t.me/exteraSettings?s=fonts` / `t.me/exteraSettings?p=...` / `t.me/webproxy?...`
+        if (host == "t.me" || host == "telegram.me") {
+            let lowerPath = url.path.lowercased()
+            if lowerPath.contains("exterasettings") {
+                if let p = query["p"], !p.isEmpty {
+                    return .openSetting(key: "plugin:\(p)")
+                }
+                return .openSetting(key: query["s"] ?? "")
+            }
+            if lowerPath.contains("webproxy") {
+                return .openSetting(key: "wsProxy")
+            }
         }
 
         guard scheme == "exteragram" else { return nil }

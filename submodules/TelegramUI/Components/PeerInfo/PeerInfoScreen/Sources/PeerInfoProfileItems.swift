@@ -182,11 +182,16 @@ func infoItems(
         
         if let phone = user.phone, !(SGSimpleSettings.shared.hidePhoneInSettings && isMyProfile) {
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
-            let label: String
+            var label: String
             if formattedPhone.hasPrefix("+888 ") {
                 label = presentationData.strings.UserInfo_AnonymousNumberLabel
             } else {
                 label = presentationData.strings.ContactInfo_PhoneLabelMobile
+            }
+            let showCountry = UserDefaults.standard.object(forKey: "extera_showPhoneCountry") == nil
+                || UserDefaults.standard.bool(forKey: "extera_showPhoneCountry")
+            if showCountry, let countryBadge = exteraPhoneCountryBadge(phone) {
+                label = "\(label) · \(countryBadge)"
             }
             items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: label, text: formattedPhone, textColor: .accent, action: { node, progress in
                 interaction.openPhone(phone, node, nil, progress)
@@ -1933,4 +1938,31 @@ func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, s
         }
     }
     return result
+}
+
+private func exteraPhoneCountryBadge(_ rawPhone: String) -> String? {
+    let digits = rawPhone.filter(\.isNumber)
+    guard !digits.isEmpty else { return nil }
+    let table: [(String, String)] = [
+        ("888", "💎 Fragment"),
+        ("76", "🇰🇿 Казахстан"), ("77", "🇰🇿 Казахстан"),
+        ("375", "🇧🇾 Беларусь"), ("380", "🇺🇦 Украина"),
+        ("998", "🇺🇿 Узбекистан"), ("996", "🇰🇬 Киргизия"),
+        ("995", "🇬🇪 Грузия"), ("994", "🇦🇿 Азербайджан"),
+        ("374", "🇦🇲 Армения"), ("373", "🇲🇩 Молдова"),
+        ("372", "🇪🇪 Эстония"), ("371", "🇱🇻 Латвия"), ("370", "🇱🇹 Литва"),
+        ("971", "🇦🇪 ОАЭ"), ("972", "🇮🇱 Израиль"),
+        ("381", "🇷🇸 Сербия"), ("382", "🇲🇪 Черногория"),
+        ("420", "🇨🇿 Чехия"), ("358", "🇫🇮 Финляндия"), ("357", "🇨🇾 Кипр"),
+        ("44", "🇬🇧 Великобритания"), ("49", "🇩🇪 Германия"),
+        ("33", "🇫🇷 Франция"), ("39", "🇮🇹 Италия"), ("34", "🇪🇸 Испания"),
+        ("31", "🇳🇱 Нидерланды"), ("41", "🇨🇭 Швейцария"), ("43", "🇦🇹 Австрия"),
+        ("48", "🇵🇱 Польша"), ("90", "🇹🇷 Турция"),
+        ("81", "🇯🇵 Япония"), ("82", "🇰🇷 Южная Корея"), ("86", "🇨🇳 Китай"),
+        ("7", "🇷🇺 Россия"), ("1", "🇺🇸 США / Канада")
+    ]
+    for (prefix, badge) in table where digits.hasPrefix(prefix) {
+        return badge
+    }
+    return nil
 }

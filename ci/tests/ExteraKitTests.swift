@@ -74,6 +74,25 @@ struct ExteraKitTestRunner {
         assertEq(cfgSuite.bool(forKey: "extera_removeMessageTail"), true, "engine sync removeMessageTail")
         assertEq(cfgSuite.bool(forKey: "extera_replaceEditedWithIcon"), true, "engine sync replaceEditedWithIcon")
 
+        // 7. exteraGram 13.4.6 Features: Inline Highlights, Phone Country, JS SDK 2.0, Settings Links
+        let hl = inline.extractHighlights(from: "Цена $49.99, вес 70 кг, старт в 18:00 UTC")
+        assertTrue(hl.count >= 3, "inline highlights count")
+        assertTrue(hl.contains { $0.kind == .currency }, "highlight currency")
+        assertTrue(hl.contains { $0.kind == .unit }, "highlight unit")
+        assertTrue(hl.contains { $0.kind == .timeZone }, "highlight timezone")
+
+        assertEq(ExteraPhoneCountryResolver.resolve("+79991234567")?.name, "Россия", "phone country RU")
+        assertEq(ExteraPhoneCountryResolver.resolve("+77011234567")?.name, "Казахстан", "phone country KZ")
+        assertEq(ExteraPhoneCountryResolver.resolve("+88812345678")?.flag, "💎", "phone country Fragment")
+
+        assertEq(plugins.transformOutgoingText("/kb ghbdtn"), "привет", "js layout fix")
+        let menuActions = plugins.messageMenuActions(for: "ghbdtn vbh")
+        assertTrue(menuActions.contains { $0.actionId == "fix_kb" && $0.resultText == "привет мир" }, "js menu hook")
+
+        let settingLink = ExteraTextTools.extractExteraSettingLink(from: "Открой https://t.me/exteraSettings?s=fonts")
+        assertEq(settingLink?.key, "fonts", "setting link extraction")
+        assertEq(ExteraPushRelayBridge.parse(url: URL(string: "https://t.me/exteraSettings?s=wsProxy")!), .openSetting(key: "wsProxy"), "deeplink wsProxy")
+
         print("ALL ExteraKit TESTS PASSED (100%)")
     }
 }

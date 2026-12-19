@@ -100,13 +100,19 @@ public struct ExteraPreferences: Codable, Equatable {
     public var hideArchiveFolder: Bool = false
     public var disableUnarchiveSwipe: Bool = true
     public var enableAdBlock: Bool = true
+    public var disableGTranslateFallback: Bool = false
+    public var showPhoneCountry: Bool = true
+    public var openHtmlInBrowser: Bool = true
 
-    // 2. Appearance (Внешний вид) — wired directly into AvatarNode & ChatListUI
+    // 2. Appearance (Внешний вид) — wired directly into AvatarNode, Display/Font & ChatListUI
     public var avatarCorners: Double = 28.0
     public var singleCornerRadius: Bool = true
     public var titleTextMode: Int = 2 // 0=Чаты, 1=exteraGram, 2=@username, 3=Имя
     public var hideFloatingButton: Bool = true
     public var tabCounterMode: Int = 2 // 0=Все, 1=Незаглушённые, 2=Откл.
+    public var customFontFamily: String = ""
+    public var customFontFallback: String = ""
+    public var festiveEventType: Int = 0 // 0=Авто, 1=Зима, 2=Валентин, 3=Хэллоуин, 4=Выкл.
 
     // 3. Chats & Messages (Чаты и Сообщения) — wired directly into ChatMessage* nodes
     public var stickerShape: Int = 1 // 0=Прямоугольная, 1=Закруглённая, 2=Сообщение
@@ -125,20 +131,24 @@ public struct ExteraPreferences: Codable, Equatable {
     public var showForwardsCount: Bool = true
     public var hideShareButton: Bool = false
     public var doubleTapSeekSec: Double = 10.0
+    public var deleteOnEmptyEdit: Bool = true
 
-    // 4. Inline Results (Инлайн-вычисления v13.2.2)
+    // 4. Inline Results & Message Highlights (exteraGram 13.4.6)
     public var inlineMathEnabled: Bool = true
     public var inlineCurrencyEnabled: Bool = true
     public var inlineUnitsEnabled: Bool = true
     public var inlineTimeZonesEnabled: Bool = true
+    public var inlineHighlightsEnabled: Bool = true
 
-    // 5. Context Menu & Message Tools (Меню сообщения exteraGram)
+    // 5. Context Menu & Message Tools (Меню сообщения exteraGram 13.4.6)
     public var hexColorPreviewEnabled: Bool = true
     public var botReferralGuardEnabled: Bool = true
     public var ipInspectorEnabled: Bool = true
     public var platformFingerprintEnabled: Bool = true
     public var showCopyPhotoAction: Bool = true
     public var showRepeatAction: Bool = true
+    public var showSaveNoAuthorAction: Bool = true
+    public var showDeleteOwnMessagesAction: Bool = true
     public var showMessageShotAction: Bool = true
     public var showAIAction: Bool = true
     public var showDetailsAction: Bool = true
@@ -147,6 +157,13 @@ public struct ExteraPreferences: Codable, Equatable {
     public var messageShotHideAuthor: Bool = false
     public var messageShotShowTime: Bool = true
     public var messageShotWatermark: Bool = false
+
+    // 5b. Feed 13.4.6 & WebSocket Proxy
+    public var feedTelegramNews: Bool = false
+    public var feedInterests: [String] = []
+    public var wsProxyMode: ExteraWSProxyMode = .off
+    public var wsProxyCustomURL: String = ""
+    public var wsProxySecret: String = ""
 
     // 6. Pill Stack (exteraGram 13.2.2)
     public var pillStackEnabled: Bool = true
@@ -201,7 +218,8 @@ public struct ExteraPreferences: Codable, Equatable {
     public var enabledPluginIds: [String] = [
         "extera.text_tools",
         "extera.typograph",
-        "extera.quick_replies"
+        "extera.quick_replies",
+        "extera.layout_fix"
     ]
 
     // 9. Self-Hosted Linux SSH Push Relay (NO official Telegram app needed)
@@ -274,6 +292,16 @@ public final class ExteraConfigStore: ObservableObject {
         defaults.set(p.showForwardsCount, forKey: "extera_showForwardsCount")
         defaults.set(p.hideShareButton, forKey: "extera_hideShareButton")
         defaults.set(p.doubleTapSeekSec, forKey: "extera_doubleTapSeekSec")
+
+        defaults.set(p.disableGTranslateFallback, forKey: "extera_disableGTranslateFallback")
+        defaults.set(p.showPhoneCountry, forKey: "extera_showPhoneCountry")
+        defaults.set(p.openHtmlInBrowser, forKey: "extera_openHtmlInBrowser")
+        defaults.set(p.customFontFamily, forKey: "extera_customFontFamily")
+        defaults.set(p.customFontFallback, forKey: "extera_customFontFallback")
+        defaults.set(p.festiveEventType, forKey: "extera_eventType")
+        defaults.set(p.deleteOnEmptyEdit, forKey: "extera_deleteOnEmptyEdit")
+        defaults.set(p.inlineHighlightsEnabled, forKey: "extera_inlineHighlights")
+        defaults.set(p.feedTelegramNews, forKey: "extera_feedTelegramNews")
     }
 
     public func exportJSON() -> String? {

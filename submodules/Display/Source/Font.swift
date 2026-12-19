@@ -155,15 +155,56 @@ public struct Font {
             self.fonts[key] = font
             pthread_rwlock_unlock(&self.lock)
         }
+
+        func clear() {
+            pthread_rwlock_wrlock(&self.lock)
+            self.fonts.removeAll()
+            pthread_rwlock_unlock(&self.lock)
+        }
     }
 
-    private static let cache = Cache()
+    private static let cache: Cache = {
+        let c = Cache()
+        NotificationCenter.default.addObserver(forName: Notification.Name("ExteraCustomFontDidChange"), object: nil, queue: nil) { _ in
+            c.clear()
+        }
+        return c
+    }()
+
+    private static func exteraCustomFont(size: CGFloat, weight: Weight, italic: Bool) -> UIFont? {
+        guard let family = UserDefaults.standard.string(forKey: "extera_customFontFamily")?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !family.isEmpty else {
+            return nil
+        }
+        var desc = UIFontDescriptor(fontAttributes: [.family: family])
+        var sym: UIFontDescriptor.SymbolicTraits = []
+        if weight.isBold { sym.insert(.traitBold) }
+        if italic { sym.insert(.traitItalic) }
+        if !sym.isEmpty, let withSym = desc.withSymbolicTraits(sym) {
+            desc = withSym
+        }
+        let fallback = UserDefaults.standard.string(forKey: "extera_customFontFallback")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !fallback.isEmpty {
+            let fbDesc = UIFontDescriptor(fontAttributes: [.family: fallback])
+            desc = desc.addingAttributes([.cascadeList: [fbDesc]])
+        }
+        let candidate = UIFont(descriptor: desc, size: size)
+        if candidate.familyName.caseInsensitiveCompare(family) == .orderedSame
+            || candidate.fontName.lowercased().contains(family.replacingOccurrences(of: " ", with: "").lowercased()) {
+            return candidate
+        }
+        return UIFont(name: family, size: size)
+    }
     
     public static func with(size: CGFloat, design: Design = .regular, weight: Weight = .regular, width: Width = .standard, traits: Traits = []) -> UIFont {
         let key = "\(size)_\(design.key)_\(weight.key)_\(width.key)_\(traits.rawValue)"
         
         if let cachedFont = self.cache.get(key) {
             return cachedFont
+        }
+        if design == .regular || design == .round, let custom = self.exteraCustomFont(size: size, weight: weight, italic: traits.contains(.italic)) {
+            self.cache.set(custom, key: key)
+            return custom
         }
         if #available(iOS 13.0, *), design != .camera {
             let descriptor: UIFontDescriptor
@@ -289,18 +330,30 @@ public struct Font {
     }
     
     public static func regular(_ size: CGFloat) -> UIFont {
+        if let custom = self.exteraCustomFont(size: size, weight: .regular, italic: false) {
+            return custom
+        }
         return UIFont.systemFont(ofSize: size)
     }
     
     public static func medium(_ size: CGFloat) -> UIFont {
+        if let custom = self.exteraCustomFont(size: size, weight: .medium, italic: false) {
+            return custom
+        }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.medium)
     }
     
     public static func semibold(_ size: CGFloat) -> UIFont {
+        if let custom = self.exteraCustomFont(size: size, weight: .semibold, italic: false) {
+            return custom
+        }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.semibold)
     }
     
     public static func bold(_ size: CGFloat) -> UIFont {
+        if let custom = self.exteraCustomFont(size: size, weight: .bold, italic: false) {
+            return custom
+        }
         if #available(iOS 8.2, *) {
             return UIFont.boldSystemFont(ofSize: size)
         } else {
@@ -313,6 +366,9 @@ public struct Font {
     }
     
     public static func light(_ size: CGFloat) -> UIFont {
+        if let custom = self.exteraCustomFont(size: size, weight: .light, italic: false) {
+            return custom
+        }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.light)
     }
     
