@@ -49,18 +49,22 @@ public final class ExteraRatesCache {
     private var lastFetchAt: Date = .distantPast
 
     public var currentRatesToRUB: [String: Double] {
-        lock.lock()
-        defer { lock.unlock() }
-        return cachedRatesToRUB
+        lock.withLock { cachedRatesToRUB }
+    }
+
+    private func shouldFetchRates() -> Bool {
+        lock.withLock { Date().timeIntervalSince(lastFetchAt) > 1800 }
+    }
+
+    private func storeRates(_ updated: [String: Double]) {
+        lock.withLock {
+            cachedRatesToRUB = updated
+            lastFetchAt = Date()
+        }
     }
 
     public func refreshIfNeeded() async {
-        let shouldFetch: Bool = {
-            lock.lock()
-            defer { lock.unlock() }
-            return Date().timeIntervalSince(lastFetchAt) > 1800
-        }()
-        guard shouldFetch, let url = URL(string: "https://api.coinbase.com/v2/exchange-rates?currency=USD") else { return }
+        guard shouldFetchRates(), let url = URL(string: "https://api.coinbase.com/v2/exchange-rates?currency=USD") else { return }
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
         do {
@@ -81,10 +85,7 @@ public final class ExteraRatesCache {
                     updated[code] = rubPerUsd / perUsd
                 }
             }
-            lock.lock()
-            cachedRatesToRUB = updated
-            lastFetchAt = Date()
-            lock.unlock()
+            storeRates(updated)
         } catch {
             // Keep cached fallback rates silently
         }
