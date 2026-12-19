@@ -240,11 +240,20 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                 } else if let rootController = params.navigationController?.view.window?.rootViewController {
                     let proceed = {
                         let canShare = !params.message.isCopyProtected() && !params.copyProtected
+                        let openHtmlInBrowser = UserDefaults.standard.object(forKey: "extera_openHtmlInBrowser") == nil
+                            || UserDefaults.standard.bool(forKey: "extera_openHtmlInBrowser")
                         var useBrowserScreen = false
                         if BrowserScreen.supportedDocumentMimeTypes.contains(file.mimeType) {
                             useBrowserScreen = true
-                        } else if let fileName = file.fileName as? NSString, BrowserScreen.supportedDocumentExtensions.contains(fileName.pathExtension.lowercased())  {
+                        } else if openHtmlInBrowser && (file.mimeType.lowercased() == "text/html" || file.mimeType.lowercased() == "application/xhtml+xml") {
                             useBrowserScreen = true
+                        } else if let fileName = file.fileName as? NSString {
+                            let ext = fileName.pathExtension.lowercased()
+                            if BrowserScreen.supportedDocumentExtensions.contains(ext) {
+                                useBrowserScreen = true
+                            } else if openHtmlInBrowser && (ext == "html" || ext == "htm") {
+                                useBrowserScreen = true
+                            }
                         }
                         if useBrowserScreen {
                             if let navigationController = params.navigationController, let minimizedContainer = navigationController.minimizedContainer {

@@ -90,6 +90,10 @@ public final class ExteraFontsEngine: ObservableObject {
         lastStatus = family.isEmpty ? "Возвращён системный шрифт SF Pro" : "Активный шрифт: \(family)"
     }
 
+    public func reportError(_ message: String) {
+        lastStatus = message
+    }
+
     public func resetToSystemFont() {
         activateFont(family: "", fallback: "")
     }
@@ -142,6 +146,7 @@ public final class ExteraFontsEngine: ObservableObject {
             guard let rx = try? NSRegularExpression(pattern: pattern) else { return }
             let matches = rx.matches(in: css, range: NSRange(css.startIndex..<css.endIndex, in: css))
             var downloaded = 0
+            var resolvedFamily = family
             var seenURLs = Set<String>()
 
             for m in matches {
@@ -155,15 +160,16 @@ public final class ExteraFontsEngine: ObservableObject {
                 let cleanFamily = family.replacingOccurrences(of: " ", with: "_")
                 let destURL = fontsDirectory.appendingPathComponent("\(cleanFamily)_\(downloaded).\(ext)")
                 try fontData.write(to: destURL, options: .atomic)
-                if case .success = registerFontFile(at: destURL, fallbackFamily: family) {
+                if case .success(let installed) = registerFontFile(at: destURL, fallbackFamily: family) {
+                    resolvedFamily = installed.family
                     downloaded += 1
                 }
                 if downloaded >= 3 { break }
             }
 
             if downloaded > 0 {
-                activateFont(family: family)
-                lastStatus = "Установлен и активирован «\(family)» (\(downloaded) начерт.)"
+                activateFont(family: resolvedFamily)
+                lastStatus = "Установлен и активирован «\(resolvedFamily)» (\(downloaded) начерт.)"
             } else {
                 lastStatus = "Не удалось извлечь TTF для «\(family)»"
             }

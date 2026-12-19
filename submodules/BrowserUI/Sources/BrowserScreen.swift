@@ -1696,9 +1696,7 @@ public class BrowserScreen: ViewController, MinimizableController {
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "text/markdown",
         "text/x-markdown",
-        "text/x-web-markdown",
-        "text/html",
-        "application/xhtml+xml"
+        "text/x-web-markdown"
     ]
     
     public static let supportedDocumentExtensions: [String] = [
@@ -1710,9 +1708,7 @@ public class BrowserScreen: ViewController, MinimizableController {
         "xls",
         "xlsx",
         "pptx",
-        "md",
-        "html",
-        "htm"
+        "md"
     ]
     
     public init(context: AccountContext, subject: Subject, preferredConfiguration: WKWebViewConfiguration? = nil, openPreviousOnClose: Bool = false) {

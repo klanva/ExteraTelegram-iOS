@@ -25,7 +25,33 @@ public struct ExteraFeedPost: Identifiable, Equatable {
     }
 }
 
+public struct ExteraRecommendedChannel: Identifiable, Equatable {
+    public var id: Int64 { peerId.toInt64() }
+    public let peerId: PeerId
+    public let title: String
+    public let username: String?
+    public let subscribers: Int32
+}
+
 public enum ExteraChannelFeedLoader {
+    /// Loads Telegram's official recommended channels for the "Новости / Рекомендации" feed mode.
+    public static func loadRecommendedChannels(context: AccountContext) -> Signal<[ExteraRecommendedChannel], NoError> {
+        let _ = context.engine.peers.requestGlobalRecommendedChannelsIfNeeded().start()
+        return context.engine.peers.recommendedChannels(peerId: nil)
+        |> take(1)
+        |> map { recommended -> [ExteraRecommendedChannel] in
+            guard let recommended else { return [] }
+            return recommended.channels.map { ch in
+                ExteraRecommendedChannel(
+                    peerId: ch.peer.id,
+                    title: ch.peer.compactDisplayTitle,
+                    username: ch.peer.addressName,
+                    subscribers: ch.subscribers
+                )
+            }
+        }
+    }
+
     /// Loads latest posts from all broadcast channels directly out of Telegram's Postbox.
     public static func loadFeed(context: AccountContext, maxChannels: Int = 80, postsPerChannel: Int = 4) -> Signal<[ExteraFeedPost], NoError> {
         return context.engine.messages.chatList(group: .root, count: maxChannels)
@@ -197,6 +223,7 @@ public struct ExteraMessageDetailsPayload: Equatable {
     public let chatTitle: String
     public let authorName: String
     public let authorId: Int64?
+    public let authorPhoneCountry: String?
     public let dateText: String
     public let views: Int?
     public let forwards: Int?
@@ -250,6 +277,12 @@ public struct ExteraMessageDetailsPayload: Equatable {
         }
 
         let author = message.author.flatMap(EnginePeer.init)?.compactDisplayTitle ?? chatTitle
+        let phoneCountry: String?
+        if let user = message.author as? TelegramUser, let phone = user.phone, !phone.isEmpty {
+            phoneCountry = ExteraPhoneCountryResolver.resolve(phone)?.displayLabel
+        } else {
+            phoneCountry = nil
+        }
         return ExteraMessageDetailsPayload(
             messageId: message.id.id,
             peerIdRaw: rawId,
@@ -257,6 +290,7 @@ public struct ExteraMessageDetailsPayload: Equatable {
             chatTitle: chatTitle,
             authorName: author,
             authorId: message.author?.id.id._internalGetInt64Value(),
+            authorPhoneCountry: phoneCountry,
             dateText: dateText,
             views: views,
             forwards: forwards,

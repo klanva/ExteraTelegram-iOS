@@ -212,8 +212,7 @@ struct ExteraFontsManagerView: View {
                     case .success(let installed):
                         fonts.activateFont(family: installed.family)
                     case .failure(let err):
-                        fonts.activateFont(family: store.preferences.customFontFamily)
-                        _ = err
+                        fonts.reportError("Ошибка импорта: \(err.localizedDescription)")
                     }
                 }
             case .failure:

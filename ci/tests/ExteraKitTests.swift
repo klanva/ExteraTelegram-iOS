@@ -93,6 +93,15 @@ struct ExteraKitTestRunner {
         assertEq(settingLink?.key, "fonts", "setting link extraction")
         assertEq(ExteraPushRelayBridge.parse(url: URL(string: "https://t.me/exteraSettings?s=wsProxy")!), .openSetting(key: "wsProxy"), "deeplink wsProxy")
 
+        // 8. WebSocket Proxy DC1..DC5 Routing
+        assertEq(ExteraWSProxyEngine.resolveDC(forHost: "149.154.175.50"), 1, "wsproxy dc1")
+        assertEq(ExteraWSProxyEngine.resolveDC(forHost: "149.154.167.51"), 2, "wsproxy dc2")
+        assertEq(ExteraWSProxyEngine.resolveDC(forHost: "149.154.175.100"), 3, "wsproxy dc3")
+        assertEq(ExteraWSProxyEngine.resolveDC(forHost: "149.154.167.91"), 4, "wsproxy dc4")
+        assertEq(ExteraWSProxyEngine.resolveDC(forHost: "91.108.56.130"), 5, "wsproxy dc5")
+        assertEq(ExteraWSProxyEngine.resolveWebSocketURL(mode: .auto, customURL: "", dc: 4)?.absoluteString, "wss://kws4.web.telegram.org/apiws", "wsproxy auto url")
+        assertEq(ExteraWSProxyEngine.resolveWebSocketURL(mode: .custom, customURL: "wss://relay.test/dc{dc}", dc: 5)?.absoluteString, "wss://relay.test/dc5", "wsproxy custom template")
+
         print("ALL ExteraKit TESTS PASSED (100%)")
     }
 }

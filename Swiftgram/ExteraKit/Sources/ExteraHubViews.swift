@@ -632,11 +632,15 @@ struct ExteraAppearanceSettingsView: View {
                 }
                 .onChange(of: store.preferences.festiveEventType) { val in
                     sg.forceSnow = (val == 1)
+                    Task { @MainActor in ExteraFestiveOverlayManager.shared.syncFromPreferences() }
                 }
             }
 
             Section(header: Text("Список чатов")) {
                 Toggle("Принудительный снег", isOn: $sg.forceSnow)
+                    .onChange(of: sg.forceSnow) { _ in
+                        Task { @MainActor in ExteraFestiveOverlayManager.shared.syncFromPreferences() }
+                    }
                 Toggle("Скрыть истории", isOn: $sg.hideStories)
                 Toggle("Предупреждать перед открытием историй", isOn: $sg.warnOnStoriesOpen)
                 Toggle("Отключить свайп для записи истории", isOn: $sg.disableSwipeToRecordStory)
@@ -795,6 +799,7 @@ struct ExteraChannelFeedView: View {
     @ObservedObject private var store = ExteraConfigStore.shared
     @Environment(\.sgNavigation) private var sgNav
     @State private var posts: [ExteraFeedPost] = []
+    @State private var recommendedChannels: [ExteraRecommendedChannel] = []
     @State private var isLoading = true
     @State private var filterQuery = ""
     @State private var selectedInterest: String = "Все"
@@ -858,6 +863,38 @@ struct ExteraChannelFeedView: View {
                     HStack {
                         Image(systemName: "arrow.clockwise")
                         Text(isLoading ? "Загрузка постов…" : "Обновить ленту (\(filteredPosts.count))")
+                    }
+                }
+            }
+
+            if store.preferences.feedTelegramNews && !recommendedChannels.isEmpty {
+                Section(header: Text("Новости и рекомендации Telegram (\(recommendedChannels.count))")) {
+                    ForEach(recommendedChannels.prefix(20)) { ch in
+                        Button {
+                            openPeer(ch.peerId)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ch.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(.primary)
+                                    if let u = ch.username, !u.isEmpty {
+                                        Text("@\(u)")
+                                            .font(.caption)
+                                            .foregroundColor(.blue)
+                                    }
+                                }
+                                Spacer()
+                                if ch.subscribers > 0 {
+                                    Text(ExteraTextTools.formatCount(Int(ch.subscribers), disableRounding: store.preferences.disableNumberRounding))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundColor(.secondary)
+                                }
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
                     }
                 }
             }
@@ -944,19 +981,36 @@ struct ExteraChannelFeedView: View {
             } else {
                 targetLang = Locale.current.languageCode ?? "ru"
             }
-            let encoded = post.text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-            if let url = URL(string: "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=\(targetLang)&dt=t&q=\(encoded)"),
-               let (data, _) = try? await URLSession.shared.data(from: url),
-               let arr = try? JSONSerialization.jsonObject(with: data) as? [Any],
-               let sentences = arr.first as? [Any] {
-                let joined = sentences.compactMap { ($0 as? [Any])?.first as? String }.joined()
-                if !joined.isEmpty {
-                    await MainActor.run {
-                        translatedPosts[post.id] = joined
-                    }
+            var translated: String?
+            if SGSimpleSettings.shared.translationBackendEnum == .yandex {
+                var comps = URLComponents(string: "https://translate.yandex.net/api/v1/tr.json/translate")
+                comps?.queryItems = [
+                    URLQueryItem(name: "id", value: UUID().uuidString.replacingOccurrences(of: "-", with: "") + "-0-0"),
+                    URLQueryItem(name: "srv", value: "android"),
+                    URLQueryItem(name: "lang", value: targetLang),
+                    URLQueryItem(name: "text", value: post.text)
+                ]
+                if let url = comps?.url,
+                   let (data, _) = try? await URLSession.shared.data(from: url),
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let arr = obj["text"] as? [String], !arr.isEmpty {
+                    translated = arr.joined(separator: "\n")
+                }
+            }
+            if translated == nil {
+                let encoded = post.text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                if let url = URL(string: "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=\(targetLang)&dt=t&q=\(encoded)"),
+                   let (data, _) = try? await URLSession.shared.data(from: url),
+                   let arr = try? JSONSerialization.jsonObject(with: data) as? [Any],
+                   let sentences = arr.first as? [Any] {
+                    let joined = sentences.compactMap { ($0 as? [Any])?.first as? String }.joined()
+                    if !joined.isEmpty { translated = joined }
                 }
             }
             await MainActor.run {
+                if let translated, !translated.isEmpty {
+                    translatedPosts[post.id] = translated
+                }
                 translatingId = nil
             }
         }
@@ -968,6 +1022,28 @@ struct ExteraChannelFeedView: View {
         |> deliverOnMainQueue).start(next: { loaded in
             posts = loaded
             isLoading = false
+        })
+        let _ = (ExteraChannelFeedLoader.loadRecommendedChannels(context: context)
+        |> deliverOnMainQueue).start(next: { recs in
+            recommendedChannels = recs
+        })
+    }
+
+    private func openPeer(_ peerId: PeerId) {
+        let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+        |> deliverOnMainQueue).start(next: { peer in
+            guard let peer,
+                  let nav = sgNav?.controller?.navigationController as? NavigationController else {
+                return
+            }
+            context.sharedContext.navigateToChatController(
+                NavigateToChatControllerParams(
+                    navigationController: nav,
+                    context: context,
+                    chatLocation: .peer(peer),
+                    useExisting: true
+                )
+            )
         })
     }
 
@@ -1019,6 +1095,9 @@ struct ExteraMessageDetailsView: View {
                     detailRow("Author ID", "\(authorId)")
                 }
                 detailRow("Автор", payload.authorName)
+                if let country = payload.authorPhoneCountry {
+                    detailRow("Страна номера", country)
+                }
                 detailRow("Дата и секунды", payload.dateText)
                 if let views = payload.views {
                     detailRow("Просмотры", ExteraTextTools.formatCount(views, disableRounding: true))

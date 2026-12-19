@@ -176,9 +176,13 @@ public struct Font {
               !family.isEmpty else {
             return nil
         }
-        var desc = UIFontDescriptor(fontAttributes: [.family: family])
+        var attrs: [UIFontDescriptor.AttributeName: Any] = [.family: family]
+        if weight != .regular {
+            attrs[.traits] = [UIFontDescriptor.TraitKey.weight: weight.weight]
+        }
+        var desc = UIFontDescriptor(fontAttributes: attrs)
         var sym: UIFontDescriptor.SymbolicTraits = []
-        if weight.isBold { sym.insert(.traitBold) }
+        if weight == .bold || weight == .heavy { sym.insert(.traitBold) }
         if italic { sym.insert(.traitItalic) }
         if !sym.isEmpty, let withSym = desc.withSymbolicTraits(sym) {
             desc = withSym
@@ -373,6 +377,9 @@ public struct Font {
     }
     
     public static func semiboldItalic(_ size: CGFloat) -> UIFont {
+        if let custom = self.exteraCustomFont(size: size, weight: .semibold, italic: true) {
+            return custom
+        }
         if let descriptor = UIFont.systemFont(ofSize: size).fontDescriptor.withSymbolicTraits([.traitBold, .traitItalic]) {
             return UIFont(descriptor: descriptor, size: size)
         } else {
@@ -381,6 +388,9 @@ public struct Font {
     }
     
     public static func mediumItalic(_ size: CGFloat) -> UIFont {
+        if let custom = self.exteraCustomFont(size: size, weight: .medium, italic: true) {
+            return custom
+        }
         if let descriptor = UIFont.systemFont(ofSize: size, weight: .medium).fontDescriptor.withSymbolicTraits([.traitItalic]) {
             return UIFont(descriptor: descriptor, size: size)
         } else {
@@ -405,6 +415,9 @@ public struct Font {
     }
     
     public static func italic(_ size: CGFloat) -> UIFont {
+        if let custom = self.exteraCustomFont(size: size, weight: .regular, italic: true) {
+            return custom
+        }
         return UIFont.italicSystemFont(ofSize: size)
     }
 }

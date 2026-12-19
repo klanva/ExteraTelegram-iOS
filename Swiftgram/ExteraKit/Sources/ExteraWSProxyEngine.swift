@@ -31,7 +31,7 @@ public struct ExteraWSProxyConfig: Equatable {
 
 /// Built-in WebSocket Proxy Engine (exteraGram 13.4.6):
 /// Bridges a local 127.0.0.1 SOCKS5 listener (`Network.framework`) over `URLSessionWebSocketTask`
-/// to a custom `wss://` relay, allowing Telegram MTProto to tunnel through standard HTTPS/WSS.
+/// to Telegram Web's DC-matched `wss://kws{dc}.web.telegram.org/apiws` or a custom `wss://` relay.
 public final class ExteraWSProxyEngine: ObservableObject {
     public static let shared = ExteraWSProxyEngine()
 
@@ -57,26 +57,66 @@ public final class ExteraWSProxyEngine: ObservableObject {
         )
     }
 
+    /// Maps Telegram MTProto IPv4 addresses to official Datacenter IDs (1..5).
+    public static func resolveDC(forHost host: String) -> Int {
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return 2 }
+        let (a, b, c, d) = (parts[0], parts[1], parts[2], parts[3])
+        if a == 149 && b == 154 {
+            switch c {
+            case 175:
+                return d >= 100 ? 3 : 1
+            case 174:
+                return 3
+            case 164, 165, 166:
+                return 4
+            case 167:
+                return (d == 91 || d == 92) ? 4 : 2
+            default:
+                return 2
+            }
+        }
+        if a == 91 && b == 108 {
+            if c == 56 || c == 4 || c == 5 || c == 6 || c == 7 { return 5 }
+            if c == 8 || c == 12 { return 4 }
+            return 5
+        }
+        return 2
+    }
+
+    /// Resolves the target WSS URL for a given Telegram DC (supports `{dc}` placeholder in custom relays).
+    public static func resolveWebSocketURL(mode: ExteraWSProxyMode, customURL: String, dc: Int) -> URL? {
+        let clampedDC = min(5, max(1, dc))
+        let trimmed = customURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if mode == .custom, !trimmed.isEmpty {
+            let expanded = trimmed.replacingOccurrences(of: "{dc}", with: "\(clampedDC)")
+            if let url = URL(string: expanded),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "wss" || scheme == "ws" {
+                return url
+            }
+            return nil
+        }
+        return URL(string: "wss://kws\(clampedDC).web.telegram.org/apiws")
+    }
+
+    public func effectiveRelayURL(prefs: ExteraPreferences, dc: Int = 2) -> String {
+        Self.resolveWebSocketURL(mode: prefs.wsProxyMode, customURL: prefs.wsProxyCustomURL, dc: dc)?.absoluteString
+            ?? "wss://kws\(dc).web.telegram.org/apiws"
+    }
+
     public func startIfEnabled() {
         let prefs = ExteraConfigStore.shared.preferences
         guard prefs.wsProxyMode != .off else {
             stop()
             return
         }
-        start(relayURLString: effectiveRelayURL(prefs: prefs), secret: prefs.wsProxySecret)
+        start(mode: prefs.wsProxyMode, customURL: prefs.wsProxyCustomURL, secret: prefs.wsProxySecret)
     }
 
-    public func effectiveRelayURL(prefs: ExteraPreferences) -> String {
-        let custom = prefs.wsProxyCustomURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !custom.isEmpty { return custom }
-        return "wss://kws2.web.telegram.org/apiws"
-    }
-
-    public func start(relayURLString: String, secret: String = "") {
+    public func start(mode: ExteraWSProxyMode, customURL: String, secret: String = "") {
         stop()
-        guard let relayURL = URL(string: relayURLString),
-              let scheme = relayURL.scheme?.lowercased(),
-              scheme == "wss" || scheme == "ws" else {
+        guard let sampleURL = Self.resolveWebSocketURL(mode: mode, customURL: customURL, dc: 2) else {
             DispatchQueue.main.async {
                 self.statusText = "Укажите корректный wss:// адрес ретранслятора"
             }
@@ -94,7 +134,8 @@ public final class ExteraWSProxyEngine: ObservableObject {
                     switch state {
                     case .ready:
                         self.isRunning = true
-                        self.statusText = "Активен · 127.0.0.1:\(self.localPort) → \(relayURL.host ?? "wss")"
+                        let label = mode == .custom ? (sampleURL.host ?? "custom wss") : "kws1–5.web.telegram.org"
+                        self.statusText = "Активен · 127.0.0.1:\(self.localPort) → \(label)"
                     case .failed(let err):
                         self.isRunning = false
                         self.statusText = "Ошибка: \(err.localizedDescription)"
@@ -107,7 +148,7 @@ public final class ExteraWSProxyEngine: ObservableObject {
                 }
             }
             newListener.newConnectionHandler = { [weak self] conn in
-                self?.handleLocalSocksConnection(conn, relayURL: relayURL, secret: secret)
+                self?.handleLocalSocksConnection(conn, mode: mode, customURL: customURL, secret: secret)
             }
             newListener.start(queue: queue)
             self.listener = newListener
@@ -138,7 +179,9 @@ public final class ExteraWSProxyEngine: ObservableObject {
             return nil
         }
         let start = Date()
-        let task = URLSession.shared.webSocketTask(with: url)
+        var req = URLRequest(url: url)
+        req.setValue("binary", forHTTPHeaderField: "Sec-WebSocket-Protocol")
+        let task = URLSession.shared.webSocketTask(with: req)
         task.resume()
         let ms: Int? = await withCheckedContinuation { cont in
             task.sendPing { error in
@@ -157,7 +200,26 @@ public final class ExteraWSProxyEngine: ObservableObject {
     }
 
 #if canImport(Network)
-    private func handleLocalSocksConnection(_ conn: NWConnection, relayURL: URL, secret: String) {
+    private static func parseSocksTarget(from reqData: Data) -> (host: String, port: UInt16)? {
+        guard reqData.count >= 7, reqData[0] == 0x05, reqData[1] == 0x01 else { return nil }
+        let atyp = reqData[3]
+        if atyp == 0x01, reqData.count >= 10 {
+            let host = "\(reqData[4]).\(reqData[5]).\(reqData[6]).\(reqData[7])"
+            let port = (UInt16(reqData[8]) << 8) | UInt16(reqData[9])
+            return (host, port)
+        } else if atyp == 0x03, reqData.count >= 7 {
+            let len = Int(reqData[4])
+            guard reqData.count >= 5 + len + 2 else { return nil }
+            let hostData = reqData.subdata(in: 5..<(5 + len))
+            let host = String(data: hostData, encoding: .utf8) ?? ""
+            let pIdx = 5 + len
+            let port = (UInt16(reqData[pIdx]) << 8) | UInt16(reqData[pIdx + 1])
+            return (host, port)
+        }
+        return ("149.154.167.51", 443)
+    }
+
+    private func handleLocalSocksConnection(_ conn: NWConnection, mode: ExteraWSProxyMode, customURL: String, secret: String) {
         conn.start(queue: queue)
         // SOCKS5 Greeting: [0x05, nmethods, methods...]
         conn.receive(minimumIncompleteLength: 2, maximumLength: 258) { [weak self] data, _, _, err in
@@ -170,7 +232,13 @@ public final class ExteraWSProxyEngine: ObservableObject {
                 guard sendErr == nil else { conn.cancel(); return }
                 // SOCKS5 CONNECT Request
                 conn.receive(minimumIncompleteLength: 7, maximumLength: 512) { reqData, _, _, reqErr in
-                    guard reqErr == nil, let reqData, reqData.count >= 7, reqData[0] == 0x05, reqData[1] == 0x01 else {
+                    guard reqErr == nil, let reqData,
+                          let target = Self.parseSocksTarget(from: reqData) else {
+                        conn.cancel()
+                        return
+                    }
+                    let dc = Self.resolveDC(forHost: target.host)
+                    guard let relayURL = Self.resolveWebSocketURL(mode: mode, customURL: customURL, dc: dc) else {
                         conn.cancel()
                         return
                     }
@@ -180,6 +248,9 @@ public final class ExteraWSProxyEngine: ObservableObject {
                         guard rErr == nil else { conn.cancel(); return }
                         var request = URLRequest(url: relayURL)
                         request.setValue("binary", forHTTPHeaderField: "Sec-WebSocket-Protocol")
+                        request.setValue("https://web.telegram.org", forHTTPHeaderField: "Origin")
+                        request.setValue("\(target.host):\(target.port)", forHTTPHeaderField: "X-Target-Host")
+                        request.setValue("\(dc)", forHTTPHeaderField: "X-Target-DC")
                         if !secret.isEmpty {
                             request.setValue(secret, forHTTPHeaderField: "X-Relay-Secret")
                         }

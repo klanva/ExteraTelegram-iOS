@@ -1,4 +1,5 @@
 import SGSimpleSettings
+import ExteraKit
 import Foundation
 import UIKit
 import Postbox
@@ -9305,6 +9306,35 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         
         return messages.map { message in
             var message = message
+
+            if case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, !text.isEmpty {
+                let transformed = ExteraJSPluginEngine.shared.transformOutgoingText(text)
+                if transformed != text {
+                    let parsedAttr = convertMarkdownToAttributes(NSAttributedString(string: transformed))
+                    let finalText = parsedAttr.string
+                    let regeneratedEntities = generateTextEntities(
+                        finalText,
+                        enabledTypes: .all,
+                        currentEntities: generateChatInputTextEntities(parsedAttr)
+                    )
+                    var updatedAttributes = attributes.filter { !($0 is TextEntitiesMessageAttribute) }
+                    if !regeneratedEntities.isEmpty {
+                        updatedAttributes.append(TextEntitiesMessageAttribute(entities: regeneratedEntities))
+                    }
+                    message = .message(
+                        text: finalText,
+                        attributes: updatedAttributes,
+                        inlineStickers: inlineStickers,
+                        mediaReference: mediaReference,
+                        threadId: threadId,
+                        replyToMessageId: replyToMessageId,
+                        replyToStoryId: replyToStoryId,
+                        localGroupingKey: localGroupingKey,
+                        correlationId: correlationId,
+                        bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets
+                    )
+                }
+            }
             
             if let defaultReplyMessageSubject = defaultReplyMessageSubject {
                 switch message {

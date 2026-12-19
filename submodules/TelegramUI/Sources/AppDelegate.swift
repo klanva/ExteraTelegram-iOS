@@ -367,6 +367,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         ExteraFontsEngine.shared.registerAllSavedFontsOnLaunch()
         ExteraWSProxyEngine.shared.startIfEnabled()
         Task.detached { await ExteraRatesCache.shared.refreshIfNeeded() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            Task { @MainActor in ExteraFestiveOverlayManager.shared.syncFromPreferences() }
+        }
         
         let _ = voipTokenPromise.get().start(next: { token in
             self.voipDeviceToken.set(.single(token))

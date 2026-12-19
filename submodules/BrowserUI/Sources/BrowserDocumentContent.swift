@@ -73,8 +73,11 @@ final class BrowserDocumentContent: UIView, BrowserContent, WKNavigationDelegate
 
             let updatedUrl = URL(fileURLWithPath: updatedPath)
             let request = URLRequest(url: updatedUrl)
-            if updatedPath.lowercased().hasSuffix(".txt"), let data = try? Data(contentsOf: updatedUrl) {
+            let lowerPath = updatedPath.lowercased()
+            if lowerPath.hasSuffix(".txt"), let data = try? Data(contentsOf: updatedUrl) {
                 self.webView.load(data, mimeType: "text/plain", characterEncodingName: "UTF-8", baseURL: URL(string: "http://localhost")!)
+            } else if lowerPath.hasSuffix(".html") || lowerPath.hasSuffix(".htm") || file.media.mimeType.lowercased().contains("html") {
+                self.webView.loadFileURL(updatedUrl, allowingReadAccessTo: updatedUrl.deletingLastPathComponent())
             } else {
                 self.webView.load(request)
             }
